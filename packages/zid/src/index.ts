@@ -162,3 +162,5 @@ export type {
 
 export { createPresenceScheduler } from './presence-scheduler';
 export type { PresenceScheduler, PresenceSchedulerDeps, PublishArgs } from './presence-scheduler';
+export { buildPassRequest, openPassResponse } from './zigner-pass';
+export type { PassAnswer, PassQuery, PassRequest } from './zigner-pass';

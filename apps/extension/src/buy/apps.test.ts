@@ -114,7 +114,9 @@ describe('manifest permissions', () => {
     for (const f of ['public/manifest.json', 'public/beta-manifest.json']) {
       const m = JSON.parse(readFileSync(f, 'utf8')) as Record<string, string[]>;
       // chrome refuses proxy as optional; a per-destination socks transport decides it later
-      expect(m['optional_permissions']).toEqual(['webRequest', 'scripting']);
+      // nativeMessaging: ssh login via the ssh2fa CLI, asked for at the moment of use
+      expect(m['optional_permissions']).toEqual(['webRequest', 'scripting', 'nativeMessaging']);
+      expect(m['permissions']).not.toContain('nativeMessaging');
       expect(m['permissions']).not.toContain('proxy');
       expect(m['permissions']).not.toContain('webRequest');
       expect(m['permissions']).not.toContain('scripting');

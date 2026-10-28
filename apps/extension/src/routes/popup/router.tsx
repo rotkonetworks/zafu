@@ -126,6 +126,10 @@ export const popupRoutes: RouteObject[] = [
             ...screen('tools'),
           },
           {
+            path: PopupPath.SSH_LOGIN,
+            ...screen('sshLogin'),
+          },
+          {
             path: PopupPath.SETTINGS,
             ...screen('settings'),
             children: settingsRoutes,

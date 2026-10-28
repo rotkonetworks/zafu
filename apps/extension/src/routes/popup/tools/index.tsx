@@ -7,7 +7,7 @@
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@repo/ui/lib/utils';
 import { useStore } from '../../../state';
-import { selectEffectiveKeyInfo } from '../../../state/keyring';
+import { keyRingSelector, selectEffectiveKeyInfo } from '../../../state/keyring';
 import { selectNetworkShown } from '../../../state/wallets';
 import { LP_PRELOAD, openLpPage } from '../../../lp/open';
 import { isIdentityEnabled } from '../../../state/privacy';
@@ -32,6 +32,7 @@ export const ToolsPage = () => {
   const identityEnabled = useStore(isIdentityEnabled);
   // only a hot wallet signs a t->t with a memo
   const hot = useStore(selectEffectiveKeyInfo)?.type === 'mnemonic';
+  const hasZigner = useStore(s => keyRingSelector(s).keyInfos.some(k => k.type === 'zigner-zafu'));
 
   const go = (path: string) =>
     path.startsWith('https://')
@@ -100,6 +101,12 @@ export const ToolsPage = () => {
       label: 'passwords',
       desc: '',
       path: PopupPath.PASSWORDS,
+    },
+    hasZigner && {
+      icon: 'i-ph-terminal-window',
+      label: 'ssh login',
+      desc: 'approve on zigner',
+      path: PopupPath.SSH_LOGIN,
     },
     {
       icon: 'i-ph-plug',

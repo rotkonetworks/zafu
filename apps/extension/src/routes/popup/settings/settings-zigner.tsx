@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { PagePath } from '../../page/paths';
 import { openPageInTab } from '../../../utils/popup-detection';
 import { Clipped } from '@repo/ui/components/ui/clipped';
+import { ZignerExchange } from '../../../zigner/backups';
 
 /** network color for zigner vault badges */
 const networkColors: Record<string, string> = {
@@ -173,6 +174,8 @@ export const SettingsZigner = () => {
             </div>
           </div>
         )}
+
+        {zignerVaults.length > 0 && <ZignerExchange />}
 
         {error && <p className='text-xs text-red-400'>{error}</p>}
       </div>

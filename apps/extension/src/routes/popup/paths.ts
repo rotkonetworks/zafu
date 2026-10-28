@@ -27,6 +27,8 @@ export enum PopupPath {
   /** check the pair seal with them in person (Cv2Seal) */
   CONTACT_SEAL = '/contacts/:contactId/seal',
   TOOLS = '/tools',
+  /** an `ssh2fa login` on this computer, approved on zigner */
+  SSH_LOGIN = '/tools/ssh',
   SETTINGS = '/settings',
 
   // Subscribe

@@ -72,6 +72,7 @@ export const popupScreens = {
 
   // tab pages and flows
   tools: () => import('./tools').then(m => m.ToolsPage),
+  sshLogin: () => import('./tools/ssh-login').then(m => m.SshLoginPage),
   stake: () => import('./stake').then(m => m.StakePage),
   swap: () => import('./swap').then(m => m.SwapPage),
   vote: () => import('./vote').then(m => m.VotePage),

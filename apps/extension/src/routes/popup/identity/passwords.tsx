@@ -7,9 +7,13 @@
  * derivePassword). a saved login keeps only what fills the form again, sealed
  * (state/password-logins.ts), and goes into the personal-data backup.
  *
- * only a mnemonic wallet can derive - a zigner, viewing-key, ledger or
- * multisig wallet has no phrase on this device, so the form stays disabled
- * with one calm line instead of failing silently.
+ * a mnemonic wallet derives here. a zigner wallet asks the zigner by QR
+ * (zigner-ask.tsx): same scheme, same password, the phrase never leaves the
+ * phone. a viewing-key, ledger or multisig wallet has no phrase anywhere zafu
+ * can reach, so the form stays disabled with one calm line.
+ *
+ * the site starts as the open tab's own host (from the browser, not the
+ * page), and "fill" writes into that tab only while it is still on that site.
  *
  * passwords derive from the wallet's identity node (state/identity-keys.ts),
  * read once per wallet and derived inline on every keystroke: the phrase is
@@ -40,6 +44,9 @@ import {
 import { SettingsScreen } from '../settings/settings-screen';
 import { PopupPath } from '../paths';
 import { hostOf, shortDay } from './site-list';
+import { ZignerAsk } from './zigner-ask';
+import { activeSite, fillTab, type ActiveSite } from '../../../zigner/fill-page';
+import type { PassAnswer } from '@zafu/zid';
 
 /** sites holding a zafu passkey, newest first */
 const usePasskeys = () => {
@@ -65,6 +72,10 @@ export const PasswordsPage = () => {
   const keyInfo = useStore(selectSelectedKeyInfo);
   const getMnemonic = useStore(selectGetMnemonic);
   const canDerive = keyInfo?.type === 'mnemonic';
+  // a zigner holds the phrase: it derives on the phone (scheme 2 only)
+  const zigner =
+    keyInfo?.type === 'zigner-zafu' && keyInfo.insensitive['coldSignerType'] !== 'keystone';
+  const usable = canDerive || zigner;
 
   const [site, setSite] = useState('');
   const [username, setUsername] = useState('');
@@ -80,9 +91,18 @@ export const PasswordsPage = () => {
   const [logins, setLogins] = useState<PasswordLogin[]>([]);
   const [picking, setPicking] = useState(false);
   const passkeys = usePasskeys();
+  const [tab, setTab] = useState<ActiveSite>();
+  const [asking, setAsking] = useState(false);
+  // what zigner answered, and for which inputs: it shows only while they match
+  const [answer, setAnswer] = useState<{ key: string; a: PassAnswer }>();
+  const [filled, setFilled] = useState<string>();
 
   useEffect(() => {
     void readPasswordLogins().then(setLogins, () => setLogins([]));
+    void activeSite().then(a => {
+      setTab(a);
+      setSite(s => s || (a?.site ?? ''));
+    });
   }, []);
 
   const mine = logins.filter(l => l.owner === owner);
@@ -126,10 +146,25 @@ export const PasswordsPage = () => {
       live = false;
     };
   }, [keyId, getMnemonic]);
-  const password =
-    identity && site.trim()
+  const query = { site: here.site, login: here.username, length, rotation };
+  const queryKey = JSON.stringify(query);
+  const fromZigner = answer?.key === queryKey ? answer.a : undefined;
+  const password = zigner
+    ? (fromZigner?.password ?? null)
+    : identity && site.trim()
       ? derivePassword(identity, site.trim(), username.trim(), length, rotation, scheme)
       : null;
+  const onTab = tab && tab.site === here.site;
+  const fillPage = (what: { login?: string; password?: string; totp?: string }) => {
+    if (!tab) {
+      return;
+    }
+    setFilled(undefined);
+    fillTab(tab, what).then(
+      f => setFilled(f.length ? `filled ${f.join(', ')}` : 'no login form found on the page'),
+      (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+    );
+  };
 
   return (
     <SettingsScreen title='passkeys and passwords' backPath={PopupPath.IDENTITY}>
@@ -155,7 +190,7 @@ export const PasswordsPage = () => {
           </span>
         </section>
         <h2 className='-mb-2 text-[11px] tracking-[0.06em] text-fg-muted'>make a password</h2>
-        {!canDerive && (
+        {!usable && (
           <StatusSlot tone='info' icon='i-ph-info'>
             <span>
               {keyInfo
@@ -172,7 +207,7 @@ export const PasswordsPage = () => {
               placeholder='site (e.g. github.com)'
               value={site}
               onChange={e => setSite(e.target.value)}
-              disabled={!canDerive}
+              disabled={!usable}
               className='flex-1'
             />
             <Input
@@ -180,7 +215,7 @@ export const PasswordsPage = () => {
               placeholder='username'
               value={username}
               onChange={e => setUsername(e.target.value)}
-              disabled={!canDerive}
+              disabled={!usable}
               className='w-28'
             />
           </div>
@@ -209,17 +244,51 @@ export const PasswordsPage = () => {
             />
           </div>
 
+          {zigner && !password && (
+            <Button disabled={!here.site || scheme !== 2} onClick={() => setAsking(true)}>
+              ask zigner
+            </Button>
+          )}
+          {zigner && scheme !== 2 && (
+            <span className='text-label text-fg-dim'>
+              zigner makes only the current kind of password
+            </span>
+          )}
+          {fromZigner?.totp && (
+            <div className='flex h-[44px] items-center gap-2.5 border border-border-soft bg-elev-1 px-3'>
+              <span className='flex-1 font-mono text-sm tracking-widest text-fg-high'>
+                {fromZigner.totp}
+              </span>
+              <CopyButton text={fromZigner.totp} variant='secondary' size='sm' label='copy code' />
+            </div>
+          )}
+          {onTab && (password || fromZigner?.totp) && (
+            <Button
+              variant='secondary'
+              onClick={() =>
+                fillPage({
+                  login: here.username || undefined,
+                  password: password ?? undefined,
+                  totp: fromZigner?.totp,
+                })
+              }
+            >
+              fill on {tab.site}
+            </Button>
+          )}
+          {filled && <span className='text-label text-fg-dim'>{filled}</span>}
+
           <div className='flex items-center justify-between text-[11px] text-fg-muted'>
             <button
               type='button'
-              disabled={!canDerive}
+              disabled={!usable}
               onClick={() => setPicking(true)}
               className='hover:text-fg-high'
             >
               {length} characters · version {rotation + 1}
             </button>
             <span className='flex items-center gap-3'>
-              {!saved && (
+              {!saved && !zigner && (
                 <button
                   type='button'
                   disabled={!canDerive}
@@ -241,7 +310,7 @@ export const PasswordsPage = () => {
               )}
               <button
                 type='button'
-                disabled={!canDerive}
+                disabled={!usable}
                 onClick={() => setRotation(r => r + 1)}
                 className='text-zigner-gold hover:underline'
               >
@@ -261,7 +330,7 @@ export const PasswordsPage = () => {
           {owner && site.trim() && (
             <Button
               variant='secondary'
-              disabled={!canDerive || unchanged}
+              disabled={!usable || unchanged}
               onClick={() =>
                 keep(
                   savePasswordLogin({
@@ -279,8 +348,9 @@ export const PasswordsPage = () => {
           )}
 
           <span className='text-label text-fg-dim'>
-            made from your recovery phrase · the same inputs always give the same password · the
-            password itself is never stored
+            {zigner
+              ? 'made on your zigner from its recovery phrase · the same inputs always give the same password · the password itself is never stored'
+              : 'made from your recovery phrase · the same inputs always give the same password · the password itself is never stored'}
           </span>
         </div>
 
@@ -303,6 +373,18 @@ export const PasswordsPage = () => {
           </Button>
         )}
       </div>
+      <Sheet open={asking} onOpenChange={setAsking} title='ask zigner'>
+        {asking && (
+          <ZignerAsk
+            query={query}
+            onAnswer={a => {
+              setAnswer({ key: queryKey, a });
+              setRevealed(false);
+              setAsking(false);
+            }}
+          />
+        )}
+      </Sheet>
       <Sheet open={picking} onOpenChange={setPicking} title='length'>
         <RowGroup>
           {LENGTHS.map(l => (
