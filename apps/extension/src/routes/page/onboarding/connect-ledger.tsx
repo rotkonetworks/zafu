@@ -32,8 +32,6 @@ import { keyRingSelector, NoPasswordError, type LedgerImport } from '../../../st
 import { usePageNav } from '../../../utils/navigate';
 import { isPopup } from '../../../utils/popup-detection';
 import { PagePath } from '../paths';
-import { setOnboardingValuesInStorage } from './persist-parameters';
-import { SEED_PHRASE_ORIGIN } from './password/types';
 import {
   connectLedgerBtc,
   getLedgerZcashTransparentAddress,
@@ -170,7 +168,6 @@ const ConnectLedgerTransparent = () => {
       const firstWallet = !(await localExtStorage.get('vaults'))?.length;
       await addLedger(ledgerImport, walletLabel || 'ledger (transparent)');
       if (firstWallet) {
-        await setOnboardingValuesInStorage(SEED_PHRASE_ORIGIN.LEDGER);
       }
       navigate(firstWallet ? PagePath.PERSONALIZE : PagePath.ONBOARDING_SUCCESS);
     } catch (cause) {
@@ -398,7 +395,6 @@ const ConnectLedgerShielded = ({ onTransparent }: { onTransparent: () => void })
         { account, label: walletLabel, mainnet: MAINNET, birthdayHeight: options[pick]!.height },
       );
       if (firstWallet) {
-        await setOnboardingValuesInStorage(SEED_PHRASE_ORIGIN.LEDGER);
       }
       navigate(firstWallet ? PagePath.PERSONALIZE : PagePath.ONBOARDING_SUCCESS);
     } catch (cause) {

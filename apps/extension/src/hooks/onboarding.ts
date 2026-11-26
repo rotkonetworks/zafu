@@ -13,7 +13,7 @@ export const useAddWallet = () => {
   const { phrase: importedPhrase } = useStore(importSelector);
   const { setPassword, newMnemonicKey } = useStore(keyRingSelector);
 
-  return async (plaintextPassword: string, origin: SEED_PHRASE_ORIGIN) => {
+  return async (plaintextPassword: string, origin: SEED_PHRASE_ORIGIN, checked = false) => {
     // by origin, never by which phrase is non-empty: a create abandoned for an
     // import leaves its generated phrase behind, and must not become the wallet.
     const seedPhrase =
@@ -23,7 +23,9 @@ export const useAddWallet = () => {
     // set master password (creates encryption key)
     await setPassword(plaintextPassword);
 
-    // store mnemonic in encrypted vault (network-agnostic)
-    await newMnemonicKey(mnemonic, 'Wallet 1', origin === SEED_PHRASE_ORIGIN.NEWLY_GENERATED);
+    // a typed import came from outside this browser; a new phrase counts as
+    // backed up only once its word check passed
+    const generated = origin === SEED_PHRASE_ORIGIN.NEWLY_GENERATED;
+    await newMnemonicKey(mnemonic, 'Wallet 1', generated, !generated || checked);
   };
 };

@@ -1,16 +1,16 @@
 /**
  * The new phrase and its 3-word check - Onb3Phrase and Onb4Check boards.
  * Covered until revealed, never copyable. The wallet is sealed once the
- * check passes, or straight away on "back up later" (the home nudge then
- * stays until the phrase is shown again).
+ * check passes, or straight away on "back up later" (the reminder then
+ * stays until the check passes in settings > recovery phrase).
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { cn } from '@repo/ui/lib/utils';
 import { Button } from '@repo/ui/components/ui/button';
-import { localExtStorage } from '@repo/storage-chrome/local';
 import { useStore } from '../../../state';
+import { PhraseCheck } from '../../../components/phrase-check';
 import { usePageNav } from '../../../utils/navigate';
 import { PagePath } from '../paths';
 import { ONBOARDING_GENERATE_LENGTH } from './flow';
@@ -25,7 +25,8 @@ const useSeal = () => {
     password,
     error,
     loading,
-    seal: () => finalize(SEED_PHRASE_ORIGIN.NEWLY_GENERATED, password),
+    /** checked: the word check passed, so the new wallet starts backed up */
+    seal: (checked = false) => finalize(SEED_PHRASE_ORIGIN.NEWLY_GENERATED, password, checked),
   };
 };
 
@@ -104,71 +105,17 @@ export const GenerateSeedPhrase = () => {
   );
 };
 
-/** three asked words plus six others from the same phrase, shuffled once. */
-const makePool = (phrase: string[], answers: string[]) => {
-  const rest = [...new Set(phrase)].filter(w => !answers.includes(w));
-  const shuffle = <T,>(xs: T[]) => xs.sort(() => Math.random() - 0.5);
-  return shuffle([...new Set(answers), ...shuffle(rest).slice(0, 6)]);
-};
-
 export const CheckSeedPhrase = () => {
   const phrase = useStore(s => s.seedPhrase.generate.phrase);
-  const asks = useStore(s => s.seedPhrase.generate.validationFields);
-  const [pool] = useState(() =>
-    makePool(
-      phrase,
-      asks.map(a => a.word),
-    ),
-  );
-  const [done, setDone] = useState(0);
-  const [wrong, setWrong] = useState(false);
   const { password, error, loading, seal } = useSeal();
 
-  if (!password || asks.length < 3) {
+  if (!password || phrase.length === 0) {
     return <Navigate to={PagePath.CREATE_PASSWORD} replace />;
   }
-
-  const cur = asks[Math.min(done, 2)]!;
-  const pick = (word: string) => {
-    if (word !== cur.word) {
-      setWrong(true);
-      return;
-    }
-    setWrong(false);
-    // the last word seals; after a failed seal, tapping it again retries
-    if (done >= 2) {
-      setDone(3);
-      void localExtStorage.set('seedPhraseBackedUp', true).then(seal);
-      return;
-    }
-    setDone(done + 1);
-  };
-
-  const note = error ?? (wrong ? "that one doesn't match · please check your paper once more" : '');
   return (
     <div className='flex flex-col gap-[22px]'>
       <h1 className='font-display text-[38px] text-fg-high'>quick check</h1>
-      <div className='flex items-baseline justify-between'>
-        <span className='text-base text-fg-high'>tap word #{cur.index + 1}</span>
-        <span className='text-label text-fg-muted'>{Math.min(done, 3)} of 3</span>
-      </div>
-      <div className='grid grid-cols-3 gap-2.5'>
-        {pool.map((word, i) => (
-          <button
-            key={word}
-            type='button'
-            autoFocus={i === 0}
-            disabled={loading}
-            onClick={() => pick(word)}
-            className='h-14 border border-border-soft bg-elev-1 text-[15px] text-fg-high transition-colors hover:border-border-hard hover:bg-elev-2 focus-visible:border-zigner-gold focus-visible:outline-none'
-          >
-            {word}
-          </button>
-        ))}
-      </div>
-      <span className={cn('h-[18px] text-label', note ? 'text-warning' : 'text-fg-muted')}>
-        {note || 'from the words you wrote down'}
-      </span>
+      <PhraseCheck phrase={phrase} busy={loading} failNote={error} onPass={() => void seal(true)} />
     </div>
   );
 };
