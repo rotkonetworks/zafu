@@ -1,3 +1,4 @@
+import { useExperiment } from '../../../hooks/experiments';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useStore } from '../../../state';
@@ -237,6 +238,7 @@ const ZcashOff = () => {
  * every wallet on this computer.
  */
 const ZcashOn = () => {
+  const vote = useExperiment('vote');
   const navigate = usePopupNav();
   const vaultId = useStore(selectEffectiveKeyInfo)?.id;
   const endpoint = useStore(s => s.networks.networks.zcash.endpoint);
@@ -410,14 +412,16 @@ const ZcashOn = () => {
           {toggle('enableTransactionHistory', explainProps)}
           <ExplorerLinksRow {...explainProps('privacy.explorerLinks')} />
           {toggle('openZcashLinks', explainProps)}
-          <Row
-            type='value'
-            label='voting servers'
-            description='they see your ip when you vote'
-            value={String(BUNDLED_SERVICE_CONFIG.vote_servers.length)}
-            preload={PopupPath.SETTINGS_VOTING}
-            onPress={() => navigate(PopupPath.SETTINGS_VOTING)}
-          />
+          {vote && (
+            <Row
+              type='value'
+              label='voting servers'
+              description='they see your ip when you vote'
+              value={String(BUNDLED_SERVICE_CONFIG.vote_servers.length)}
+              preload={PopupPath.SETTINGS_VOTING}
+              onPress={() => navigate(PopupPath.SETTINGS_VOTING)}
+            />
+          )}
         </Section>
       </div>
 

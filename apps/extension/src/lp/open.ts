@@ -26,10 +26,7 @@ export const preloadLpPage = (): void => {
   }
 };
 
-/** off, there is no way in: lp.html says so itself too */
+/** off, its doors are hidden; a position's card still opens the page, which points to the switch */
 export const openLpPage = (): void => {
-  if (!experimentOn('liquidity')) {
-    return;
-  }
   void chrome.tabs.create({ url: chrome.runtime.getURL('lp.html') });
 };

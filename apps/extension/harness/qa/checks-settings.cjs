@@ -338,6 +338,15 @@ module.exports = {
         await c.shot(vote, 'vote-typed');
         await vote.close();
 
+        // a page of its own, typed: off, only a pointer to the switch
+        const pages = [];
+        for (const page of ['lp.html', 'buy.html']) {
+          const pg = await z.open('/', page, 2500);
+          pages.push(`${page}: "${L.flat(await L.text(pg)).slice(0, 60)}"`);
+          await pg.close();
+        }
+        const pagesOff = pages.every(p => /is off/.test(p));
+
         const about = await z.open('/settings/about', 'popup.html', 2000);
         await about.getByText('experimental features').first().click();
         await about.waitForTimeout(700);
@@ -347,12 +356,12 @@ module.exports = {
         await about.close();
         const after = await tools();
 
-        const prodOk = !TILES.test(before) && /vote is off/.test(typed);
-        const betaOk = /vote/.test(before) && !/vote is off/.test(typed);
+        const prodOk = !TILES.test(before) && /vote is off/.test(typed) && pagesOff;
+        const betaOk = /vote/.test(before) && !/vote is off/.test(typed) && !pagesOff;
         const ok = (beta ? betaOk : prodOk) && switches >= 7 && voteOn && /\bvote\b/.test(after);
         return {
           status: ok ? 'pass' : 'fail',
-          note: `${beta ? 'beta' : 'prod'}: tools "${before.slice(0, 90)}"; /vote typed: "${typed.slice(0, 50)}"; sheet has ${switches} switches; vote turned on -> tools "${after.slice(0, 90)}" (${c.dir}/sheet.png)`,
+          note: `${beta ? 'beta' : 'prod'}: tools "${before.slice(0, 90)}"; /vote typed: "${typed.slice(0, 50)}"; ${pages.join('; ')}; sheet has ${switches} switches; vote turned on -> tools "${after.slice(0, 90)}" (${c.dir}/sheet.png)`,
         };
       } finally {
         await z.close();
