@@ -75,6 +75,7 @@ const PREFS = {
   },
   keplrCompat: bool,
   betaFeatures: bool,
+  experiments: recordOf(bool),
   hyperliquidPath: v => (typeof v === 'string' && isBip32Path(v) ? v : undefined),
 } satisfies Record<string, Parse>;
 

@@ -70,6 +70,7 @@ import { PaymentInFlight, usePaymentMoves } from '../../../components/payment-in
 import { SwapInFlight } from '../../../components/swap-in-flight';
 import { BUY_PRELOAD, openBuyPage } from '../../../buy/open';
 import { LP_PRELOAD, openLpPage } from '../../../lp/open';
+import { useExperiment } from '../../../hooks/experiments';
 import { LpCard, LpWave } from '../../../components/lp-card';
 import { PAY_APPS } from '../../../buy/apps';
 import { Clipped } from '@repo/ui/components/ui/clipped';
@@ -114,6 +115,7 @@ export const ZcashContent = ({
   const hasWallet = !!(hasMnemonic || watchOnly);
   const isMainnet = useStore(selectZcashIsMainnet);
   const look: HomeLook = HOME_LOOK[zcashNetworkOf(isMainnet)];
+  const liquidity = useExperiment('liquidity');
   const zidecarUrl = useStore(selectZcashEndpoint);
   const zcashBackend = useStore(selectZcashBackend);
   const {
@@ -519,7 +521,7 @@ export const ZcashContent = ({
               onPress={() => navigate(PopupPath.SWAP)}
             />
           )}
-          {hasMnemonic && look.swap && (
+          {hasMnemonic && look.swap && liquidity && (
             <Row
               type='screen'
               className='bg-zigner-gold/10'

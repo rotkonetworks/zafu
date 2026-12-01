@@ -38,6 +38,7 @@ import {
   ZCASH_TESTNET_ENDPOINT,
   defaultZcashEndpoint,
 } from '../config/zcash-endpoints';
+import { experimentIn, type Experiment, type ExperimentInputs } from '../config/experiments';
 import { BUNDLED_SERVICE_CONFIG } from '../services/voting/bundled-config';
 import { BASE_RPC, PEER_HOSTS } from '../config/ramps';
 import { HYPERLIQUID_API, UNIT_API } from '@repo/wallet/networks/hyperliquid/api';
@@ -84,6 +85,8 @@ export const EGRESS_INPUT_KEYS: string[] = [
   PROXY_APPLIED_KEY,
   PEOPLE_RELAY_KEY,
   ...Object.keys(COSMOS_CHAINS).map(rpcPoolKey),
+  'experiments',
+  'betaFeatures',
 ];
 
 /** What those keys hold, read loosely: storage is written by older builds too. */
@@ -112,6 +115,9 @@ export interface EgressInputs {
   netProxy?: unknown;
   /** what the service worker found applying it: 'ok' or why not */
   netProxyApplied?: unknown;
+  /** each experiment's switch (config/experiments) */
+  experiments?: ExperimentInputs['experiments'];
+  betaFeatures?: boolean;
 }
 
 /** nym's master switch as it acts: chosen, and no proxy of the person's carrying zafu instead */
@@ -146,6 +152,8 @@ export interface DestinationSpec {
   family?: string;
   /** whether the node at `url` speaks what nym carries; every one does unless said */
   overNym?: (i: EgressInputs, url: string) => boolean;
+  /** only this experiment reaches it: while it is off, nothing does, and nothing asks */
+  experiment?: Experiment;
 }
 
 /** every cosmos chain's nodes share these rows */
@@ -601,6 +609,7 @@ export const DESTINATIONS: DestinationSpec[] = [
     label: 'zcash voting',
     purpose: 'vote',
     gate: { kind: 'optional' },
+    experiment: 'vote',
     urls: () =>
       [...BUNDLED_SERVICE_CONFIG.vote_servers, ...BUNDLED_SERVICE_CONFIG.pir_endpoints].map(
         s => s.url,
@@ -612,6 +621,7 @@ export const DESTINATIONS: DestinationSpec[] = [
     label: 'peer',
     purpose: 'buy',
     gate: { kind: 'optional' },
+    experiment: 'buy',
     urls: () => PEER_HOSTS,
   },
   {
@@ -722,6 +732,7 @@ export const destinationSpec = (id: string): DestinationSpec | undefined =>
 export type DestinationWhy =
   | 'network'
   | 'network-off'
+  | 'experiment-off'
   | 'setting'
   | 'configured'
   | 'you-allowed'
@@ -751,6 +762,10 @@ const stateOf = (spec: DestinationSpec, i: EgressInputs): { on: boolean; why: De
   // a network this build does not offer is never contacted, whatever was allowed
   if (spec.gate.kind === 'network' && !spec.gate.networks.some(isLaunched)) {
     return { on: false, why: 'network-off' };
+  }
+  // nor is what only an experiment that is off would reach
+  if (spec.experiment && !experimentIn(i, spec.experiment)) {
+    return { on: false, why: 'experiment-off' };
   }
   if (choice === 'allowed' && !spec.hidden) {
     return { on: true, why: 'you-allowed' };
@@ -783,6 +798,7 @@ const targetOf = (url: string): { host: string; path: string } | undefined => {
 const REASON: Partial<Record<DestinationWhy, EgressRule['reason']>> = {
   'you-blocked': 'blocked',
   'network-off': 'network-off',
+  'experiment-off': 'network-off',
   'default-off': 'opt-in',
 };
 

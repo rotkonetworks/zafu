@@ -66,8 +66,10 @@ describe('buy egress', () => {
       'near-swap': 'allowed',
       sponsor: 'allowed',
     } as const;
+    // with the in-wallet buy on: off, peer is never reached (config/experiments.test)
+    const experiments = { buy: true };
     for (const u of urls.slice(0, 5)) {
-      expect(at({ enabledNetworks: ['zcash'], netEgress: { optIns } }, u)).toBe(true);
+      expect(at({ enabledNetworks: ['zcash'], experiments, netEgress: { optIns } }, u)).toBe(true);
     }
     // the payment app stays off until its own tap
     expect(at({ enabledNetworks: ['zcash'], netEgress: { optIns } }, urls[5]!)).toBe(false);

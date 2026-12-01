@@ -43,7 +43,7 @@ import { useActiveAddress } from '../../../hooks/use-address';
 import { useSwapTAddress, type SwapTAddress } from '../../../hooks/use-transparent-addresses';
 import { useDeadlineCountdown } from '../../../hooks/use-deadline-countdown';
 import { useSwapLast, useSwapRoutes } from '../../../hooks/swap-routes';
-import { useBetaFeatures } from '../../../config/beta';
+import { useExperiment } from '../../../hooks/experiments';
 import { swapWallet } from '../../../hooks/swap-preload';
 import { keepSwapPreload, keepSwapQuotes, seedSwapQuotes } from '../../../state/swap/preload';
 import {
@@ -486,17 +486,18 @@ const RouteLine = ({
 const DEEPEN_BPS = 500;
 
 /** "deepen this pool": opens lp.html, the zec liquidity page */
-const DeepenLink = () => (
-  <button
-    type='button'
-    data-preload={LP_PRELOAD}
-    onClick={openLpPage}
-    className='flex h-6 shrink-0 items-center gap-1 text-[11px] text-fg-muted hover:text-fg-high'
-  >
-    deepen this pool
-    <span className='i-lucide-arrow-up-right size-2.5 text-fg-dim' aria-hidden='true' />
-  </button>
-);
+const DeepenLink = () =>
+  useExperiment('liquidity') && (
+    <button
+      type='button'
+      data-preload={LP_PRELOAD}
+      onClick={openLpPage}
+      className='flex h-6 shrink-0 items-center gap-1 text-[11px] text-fg-muted hover:text-fg-high'
+    >
+      deepen this pool
+      <span className='i-lucide-arrow-up-right size-2.5 text-fg-dim' aria-hidden='true' />
+    </button>
+  );
 
 /** what a thorchain deposit from the swap's own address costs, and what that address is short */
 const depositPlanQuery = (zidecarUrl: string, t?: SwapTAddress, q?: Quote, amountIn = '') =>
@@ -572,7 +573,7 @@ export const CrosschainSwap = ({
   const ufvk = zcashViewKey(activeZcashWallet);
   const { requestAuth, PasswordModal } = usePasswordGate();
   const { chosen, choose } = useSwapRoutes();
-  const beta = useBetaFeatures();
+  const pay = useExperiment('pay');
   const { last, read, remember } = useSwapLast(wallet);
   // one ask, on the first open, for everything the swap talks to; once allowed, never again
   useEffect(() => {
@@ -589,7 +590,7 @@ export const CrosschainSwap = ({
   const [pickedToken, setToken] = useState<SwapToken>();
   const [typedAmount, setTyped] = useState(link?.link.amount);
   // by what arrives (a payment): the amount the recipient is owed, typed in "you get"
-  const [typedOut, setTypedOut] = useState(beta ? link?.link.out : undefined);
+  const [typedOut, setTypedOut] = useState(pay ? link?.link.out : undefined);
   // by what arrives, the paid figure last shown: a hint for the routes and the send fee
   const [hintIn, setHintIn] = useState<string>();
   const setAmount = (v: string | undefined) => {
@@ -1385,8 +1386,8 @@ export const CrosschainSwap = ({
             unit={isFromZec ? (tokenQuery.isFetching ? 'reading' : unit) : 'zec'}
             onUnit={isFromZec ? () => setPickerOpen(true) : undefined}
             dim={!byOut && (stale || expiredLive)}
-            // quoting by what arrives is beta until a real payment has gone through it
-            readOnly={!beta}
+            // quoting by what arrives is an experiment until a real payment has gone through it
+            readOnly={!pay}
           />
           {token && (
             <div className='flex flex-col gap-1.5'>

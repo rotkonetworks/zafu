@@ -5,11 +5,16 @@
  * never a request to THORNode or Midgard.
  */
 
+import { experimentOn } from '../hooks/experiments';
+
 export const LP_PRELOAD = 'page:lp';
 
 const PAGE_CHUNKS = ['lp-root.js', 'lp-page.js'];
 
 export const preloadLpPage = (): void => {
+  if (!experimentOn('liquidity')) {
+    return;
+  }
   for (const f of PAGE_CHUNKS) {
     if (!document.head.querySelector(`link[data-lp="${f}"]`)) {
       const l = document.createElement('link');
@@ -21,6 +26,10 @@ export const preloadLpPage = (): void => {
   }
 };
 
+/** off, there is no way in: lp.html says so itself too */
 export const openLpPage = (): void => {
+  if (!experimentOn('liquidity')) {
+    return;
+  }
   void chrome.tabs.create({ url: chrome.runtime.getURL('lp.html') });
 };

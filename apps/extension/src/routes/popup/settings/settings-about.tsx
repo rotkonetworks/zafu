@@ -3,11 +3,20 @@ import { PopupPath } from '../paths';
 import { Watermark } from '@repo/ui/components/ui/watermark';
 import { Mark } from '@repo/ui/components/ui/mark';
 import { Row, RowGroup } from '@repo/ui/components/ui/row';
-import { setBetaFeatures, useBetaFeatures } from '../../../config/beta';
+import { Sheet } from '@repo/ui/components/ui/sheet';
+import { useState } from 'react';
+import {
+  EXPERIMENT_IDS,
+  EXPERIMENTS,
+  setExperiment,
+  useExperiments,
+} from '../../../hooks/experiments';
 import { useExplain } from './settings-explain';
 
 export const SettingsAbout = () => {
-  const beta = useBetaFeatures();
+  const on = useExperiments();
+  const [open, setOpen] = useState(false);
+  const count = EXPERIMENT_IDS.filter(on).length;
   const { explainProps, sheet } = useExplain();
   return (
     <SettingsScreen title='about' backPath={PopupPath.SETTINGS_DEVICES}>
@@ -29,14 +38,28 @@ export const SettingsAbout = () => {
 
         <RowGroup>
           <Row
-            type='toggle'
-            label='beta features'
-            description={beta ? 'ledger shielded signing · in-wallet buy' : 'off'}
-            checked={beta}
-            onChange={v => void setBetaFeatures(v)}
-            {...explainProps('about.betaFeatures')}
+            type='value'
+            label='experimental features'
+            value={count ? `${count} on` : 'off'}
+            onPress={() => setOpen(true)}
+            {...explainProps('about.experiments')}
           />
         </RowGroup>
+        <Sheet open={open} onOpenChange={setOpen} title='experimental features'>
+          <RowGroup>
+            {EXPERIMENT_IDS.map(id => (
+              // no-explain: each says what it is below its name; the row that opens this explains them all
+              <Row
+                key={id}
+                type='toggle'
+                label={EXPERIMENTS[id].label}
+                description={EXPERIMENTS[id].note}
+                checked={on(id)}
+                onChange={v => void setExperiment(id, v)}
+              />
+            ))}
+          </RowGroup>
+        </Sheet>
 
         <div>
           <h3 className='kicker mb-1'>networks</h3>

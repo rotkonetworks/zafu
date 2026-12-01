@@ -67,8 +67,10 @@ type LOCAL = {
   backupReminderSeen?: boolean;
   seedPhraseBackedUp?: boolean;
   keplrCompat?: boolean;
-  /** beta features on or off; unset: on in the beta build only (config/beta) */
+  /** the single experiments switch from before each had its own (config/experiments) */
   betaFeatures?: boolean;
+  /** each experiment on or off; unset: betaFeatures, else on in the beta build only */
+  experiments?: Partial<Record<string, boolean>>;
   /** the person's own Hyperliquid derivation path; unset: the wallet's one evm key */
   hyperliquidPath?: string;
   /**

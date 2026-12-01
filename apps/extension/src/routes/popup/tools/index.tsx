@@ -15,6 +15,7 @@ import { isIdentityEnabled } from '../../../state/privacy';
 import { getNetwork, hasFeature } from '../../../config/networks';
 import { IRONWOOD_MIGRATION } from '../../../config/feature-flags';
 import { PopupPath } from '../paths';
+import { useExperiments, type Experiment } from '../../../hooks/experiments';
 import { screenTransition } from '../../../utils/navigate';
 
 interface Tile {
@@ -24,6 +25,8 @@ interface Tile {
   path: string;
   /** opens its own tab: a gold tile with the out-arrow */
   page?: () => void;
+  /** an experiment: shown only while it is on (settings > about) */
+  experiment?: Experiment;
 }
 
 export const ToolsPage = () => {
@@ -34,66 +37,77 @@ export const ToolsPage = () => {
   // only a hot wallet signs a t->t with a memo
   const hot = useStore(selectEffectiveKeyInfo)?.type === 'mnemonic';
 
+  const on = useExperiments();
+
   const go = (path: string) =>
     path.startsWith('https://')
       ? window.open(path, '_blank', 'noopener,noreferrer')
       : navigate(path, screenTransition('push'));
 
-  const tiles: Tile[] = [
-    hasFeature(activeNetwork, 'zcash') && {
-      icon: 'i-ph-arrows-left-right',
-      label: 'sync to zigner',
-      desc: 'zcash',
-      path: PopupPath.NOTE_SYNC,
-    },
-    hasFeature(activeNetwork, 'vote') && {
-      icon: 'i-zafu-sensu',
-      label: 'vote',
-      desc: 'governance',
-      path: PopupPath.VOTE,
-    },
-    hasFeature(activeNetwork, 'swap') && {
-      icon: 'i-ph-arrows-left-right',
-      label: 'swap',
-      desc: `${activeNetwork} · other chains`,
-      path: PopupPath.SWAP,
-    },
-    hasFeature(activeNetwork, 'zcash') &&
-      hasFeature(activeNetwork, 'swap') &&
-      hot && {
-        icon: 'i-lucide-waves',
-        label: 'zec liquidity',
-        desc: 'thorchain pool · earn fees',
-        path: LP_PRELOAD,
-        page: openLpPage,
-      },
-    hasFeature(activeNetwork, 'stake') && {
-      icon: 'i-ph-coins',
-      label: 'stake',
-      desc: activeNetwork,
-      path: PopupPath.STAKE,
-    },
-    activeNetwork === 'penumbra' && {
-      icon: 'i-ph-chart-line-up',
-      label: 'trade',
-      desc: 'penumbra.fi',
-      path: 'https://penumbra.fi',
-    },
-    hasFeature(activeNetwork, 'multisig') && {
-      icon: 'i-zafu-torii',
-      label: 'shared zcash wallet',
-      desc: 'any k of n can send',
-      // a hot wallet makes one straight away; a zigner's keys are made with the zigner
-      path: hot ? `${PopupPath.INBOX_NEW_GROUP}?wallet=1` : PopupPath.MULTISIG,
-    },
-    IRONWOOD_MIGRATION &&
+  const tiles = (
+    [
       hasFeature(activeNetwork, 'zcash') && {
-        icon: 'i-zafu-mon',
-        label: 'pool notes',
-        desc: 'orchard · ironwood',
-        path: PopupPath.POOL_NOTES,
+        icon: 'i-ph-arrows-left-right',
+        label: 'sync to zigner',
+        desc: 'zcash',
+        path: PopupPath.NOTE_SYNC,
       },
-  ].filter(Boolean) as Tile[];
+      hasFeature(activeNetwork, 'vote') && {
+        icon: 'i-zafu-sensu',
+        label: 'vote',
+        experiment: 'vote',
+        desc: 'governance',
+        path: PopupPath.VOTE,
+      },
+      hasFeature(activeNetwork, 'swap') && {
+        icon: 'i-ph-arrows-left-right',
+        label: 'swap',
+        desc: `${activeNetwork} · other chains`,
+        path: PopupPath.SWAP,
+      },
+      hasFeature(activeNetwork, 'zcash') &&
+        hasFeature(activeNetwork, 'swap') &&
+        hot && {
+          icon: 'i-lucide-waves',
+          label: 'zec liquidity',
+          experiment: 'liquidity',
+          desc: 'thorchain pool · earn fees',
+          path: LP_PRELOAD,
+          page: openLpPage,
+        },
+      hasFeature(activeNetwork, 'stake') && {
+        icon: 'i-ph-coins',
+        label: 'stake',
+        experiment: 'stake',
+        desc: activeNetwork,
+        path: PopupPath.STAKE,
+      },
+      activeNetwork === 'penumbra' && {
+        icon: 'i-ph-chart-line-up',
+        label: 'trade',
+        experiment: 'trade',
+        desc: 'penumbra.fi',
+        path: 'https://penumbra.fi',
+      },
+      hasFeature(activeNetwork, 'multisig') && {
+        icon: 'i-zafu-torii',
+        label: 'shared zcash wallet',
+        desc: 'any k of n can send',
+        // a hot wallet makes one straight away; a zigner's keys are made with the zigner
+        path: hot ? `${PopupPath.INBOX_NEW_GROUP}?wallet=1` : PopupPath.MULTISIG,
+      },
+      IRONWOOD_MIGRATION &&
+        hasFeature(activeNetwork, 'zcash') && {
+          icon: 'i-zafu-mon',
+          label: 'pool notes',
+          desc: 'orchard · ironwood',
+          path: PopupPath.POOL_NOTES,
+        },
+    ] as (Tile | false)[]
+  )
+    .filter((t): t is Tile => !!t)
+    // the prod set stays small; the rest waits behind experimental features
+    .filter(t => !t.experiment || on(t.experiment));
 
   const everywhere: Tile[] = [
     identityEnabled && {

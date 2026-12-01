@@ -1,5 +1,5 @@
 /**
- * Every way into a buy. With beta features on (the beta build's default) it
+ * Every way into a buy. With the in-wallet buy on (the beta build's default) it
  * opens buy.html in its own tab; otherwise Peer's buy page for zec with zafu's referral, until the in-wallet buy works
  * again (Peer's curator stopped giving out sellers' handles, 2026-11). Entries
  * carry `data-preload={BUY_PRELOAD}`: the popup's intent preloader (pointer
@@ -8,7 +8,7 @@
  * request to Peer, Base or NEAR.
  */
 
-import { betaFeatures } from '../config/beta';
+import { experimentOn } from '../hooks/experiments';
 import { PEER_BUY_ZEC_URL } from '../config/ramps';
 
 export const BUY_PRELOAD = 'page:buy';
@@ -16,7 +16,7 @@ export const BUY_PRELOAD = 'page:buy';
 const PAGE_CHUNKS = ['buy-root.js', 'buy-page.js'];
 
 export const preloadBuyPage = (): void => {
-  if (!betaFeatures()) {
+  if (!experimentOn('buy')) {
     return;
   }
   for (const f of PAGE_CHUNKS) {
@@ -44,13 +44,13 @@ export const setBuyGate = (gate: () => boolean): (() => void) => {
 
 const openTab = (): void => {
   void chrome.tabs.create({
-    url: betaFeatures() ? chrome.runtime.getURL('buy.html') : PEER_BUY_ZEC_URL,
+    url: experimentOn('buy') ? chrome.runtime.getURL('buy.html') : PEER_BUY_ZEC_URL,
   });
 };
 
 export const openBuyPage = (): void => {
   // buy.html can only say "choose another wallet"; the popup says it in place
-  if (betaFeatures() && buyGate?.()) {
+  if (experimentOn('buy') && buyGate?.()) {
     return;
   }
   openTab();

@@ -32,7 +32,7 @@ vi.mock('../state', () => {
 vi.mock('../state/keyring', () => ({
   selectSwitcherKeyInfos: (s: typeof state) => s.keyRing.keyInfos,
 }));
-vi.mock('../config/beta', () => ({ betaFeatures: () => true }));
+vi.mock('../hooks/experiments', () => ({ experimentOn: () => true }));
 
 const { BuyHotWalletSheet } = await import('./buy-hot-wallet-sheet');
 const { openBuyPage, resumeBuyPage } = await import('../buy/open');

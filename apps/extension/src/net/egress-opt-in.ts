@@ -45,7 +45,9 @@ const ask = async (ids: readonly string[]): Promise<boolean> => {
   const views = (await readEgressView()).filter(d => ids.includes(d.id));
   const off = views.filter(d => !d.on);
   // a destination the user blocked is not asked about again - unblocking is a settings decision
-  const askable = off.filter(d => d.why !== 'you-blocked' && d.why !== 'network-off');
+  const askable = off.filter(
+    d => d.why !== 'you-blocked' && d.why !== 'network-off' && d.why !== 'experiment-off',
+  );
   if (views.length < ids.length) {
     return false;
   }

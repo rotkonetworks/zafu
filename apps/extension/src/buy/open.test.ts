@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const opened: string[] = [];
 const load = async (beta: boolean) => {
   vi.resetModules();
-  vi.doMock('../config/beta', () => ({ betaFeatures: () => beta }));
+  vi.doMock('../hooks/experiments', () => ({ experimentOn: () => beta }));
   vi.stubGlobal('chrome', {
     runtime: { getURL: (p: string) => `chrome-extension://zafu/${p}` },
     tabs: { create: (o: { url: string }) => (opened.push(o.url), Promise.resolve()) },

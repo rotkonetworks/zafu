@@ -40,7 +40,7 @@ import {
   isLedgerBtcSupported,
   zcashTransparentPath,
 } from '../../../ledger/hw-btc-signer';
-import { useBetaFeatures } from '../../../config/beta';
+import { useExperiment } from '../../../hooks/experiments';
 import { ZCASH_ORCHARD_ACTIVATION } from '../../../config/networks';
 import { deriveZcashAddressFromUfvk } from '../../../hooks/use-address';
 import { pickLedger } from '../../../ledger/zcash-app/connect';
@@ -529,7 +529,7 @@ const ConnectLedgerShielded = ({ onTransparent }: { onTransparent: () => void })
 
 /** shielded with the zcash app in beta, the bitcoin app one tap away; transparent otherwise */
 export const ConnectLedger = () => {
-  const beta = useBetaFeatures();
+  const beta = useExperiment('ledgerShielded');
   // until the person picks a path, the setting's (its first read may land after the first paint)
   const [picked, setTransparent] = useState<boolean>();
   const transparent = picked ?? !beta;
