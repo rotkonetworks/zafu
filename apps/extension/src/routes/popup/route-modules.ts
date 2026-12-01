@@ -1,4 +1,6 @@
 import type { ComponentType } from 'react';
+import { experimentGate } from '../../components/experiment-gate';
+import { experimentOn, type Experiment } from '../../hooks/experiments';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AllSlices } from '../../state';
 
@@ -137,13 +139,31 @@ export interface PreloadHandle {
  * resolves before it commits, so the current screen stays up until the next
  * one is ready) and, optionally, its data preload. Intent fires both.
  */
-export const screen = (name: PopupScreen, preload?: Preload) => ({
-  lazy: async () => ({ Component: await popupScreens[name]() }),
-  handle: { screen: name, preload } satisfies PreloadHandle,
-});
+/** screens that are experiments: off, they are never loaded, preloaded or shown */
+const EXPERIMENT_SCREENS: Partial<Record<PopupScreen, Experiment>> = {
+  stake: 'stake',
+  vote: 'vote',
+};
+
+export const screen = (name: PopupScreen, preload?: Preload) => {
+  const id = EXPERIMENT_SCREENS[name];
+  return {
+    lazy: async () => ({
+      Component: id ? experimentGate(id, popupScreens[name]) : await popupScreens[name](),
+    }),
+    handle: {
+      screen: name,
+      preload: id && preload ? (ctx: PreloadCtx) => experimentOn(id) && preload(ctx) : preload,
+    } satisfies PreloadHandle,
+  };
+};
 
 /** warm one screen's chunk; failures surface on navigation */
 export const preloadScreen = (name: PopupScreen): void => {
+  const id = EXPERIMENT_SCREENS[name];
+  if (id && !experimentOn(id)) {
+    return;
+  }
   void popupScreens[name]().catch(() => undefined);
 };
 

@@ -270,11 +270,11 @@ export const SETTINGS_EXPLAIN = {
     on: 'those sites can connect to zafu; takes effect on the next page load',
     off: 'those sites see no wallet from zafu; a real keplr extension, if installed, is left untouched',
   },
-  'about.betaFeatures': {
+  'about.experiments': {
     blurb:
-      'what is built and tested here but not yet proven on real devices or with real sellers: ledger shielded signing and the in-wallet buy.',
-    on: 'they show where they belong; on by default in the beta build',
-    off: 'ledger signs transparent only, and buy opens peer in a tab',
+      'what is built but not yet proven on real devices, with real counterparties or with real funds. each has its own switch.',
+    on: 'it shows where it belongs; all are on by default in the beta build',
+    off: 'it is off in the code too: no screen, link or page of it opens',
   },
 } as const satisfies Record<string, Explain>;
 

@@ -39,7 +39,7 @@ import { ZignerRoundAction, ZignerRoundView } from '../zigner-round-view';
 import { createZignerRound, isZignerDeclined } from '../../signing/zigner-round';
 import { Sensitive } from '../sensitive';
 import { HOME_LOOK } from '../../routes/popup/home/look';
-import { useBetaFeatures } from '../../config/beta';
+import { useExperiment } from '../../hooks/experiments';
 import { walletKind } from '../../signing/wallet-kind';
 import { isPopup } from '../../utils/popup-detection';
 import type { LedgerSigningPhase, LedgerZcashDevice } from '../../ledger/zcash-app/contract';
@@ -336,7 +336,7 @@ export const ShieldTransparent = ({
     isMainnet,
     zidecarUrl,
   });
-  const beta = useBetaFeatures();
+  const beta = useExperiment('ledgerShielded');
   const method =
     beta &&
     selectedKeyInfo &&

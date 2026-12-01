@@ -10,7 +10,7 @@ import { getNetwork, getSubnetworks, getTopLevelNetworks } from '../../../config
 import { DEFAULT_RELAY_URL } from '../../../config/multisig-relay';
 import { relayHost } from '../../../config/people-relay';
 import { IS_BETA_BUILD, LEDGER_TRANSPARENT_ENABLED } from '../../../config/feature-flags';
-import { useBetaFeatures } from '../../../config/beta';
+import { useExperiment } from '../../../hooks/experiments';
 import { openPageInTab } from '../../../utils/popup-detection';
 import { PagePath } from '../../page/paths';
 import { usePopupNav } from '../../../utils/navigate';
@@ -27,7 +27,7 @@ const NetworksRow = () => {
   const disable = useDisableNetwork();
   const enable = useEnableNetwork();
   const [open, setOpen] = useState(false);
-  const beta = useBetaFeatures();
+  const beta = useExperiment('hyperliquid');
   const { explainProps, sheet } = useExplain();
   return (
     <>

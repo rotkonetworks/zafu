@@ -319,4 +319,44 @@ module.exports = {
       }
     },
   },
+  b5: {
+    title: 'experiments: each its own switch; off is off, even at a typed path',
+    run: async c => {
+      const z = await fresh(c);
+      const beta = /beta/.test(c.dist);
+      const TILES = /\b(vote|stake|trade|zec liquidity)\b/;
+      try {
+        const tools = async () => {
+          const pg = await z.open('/tools', 'popup.html', 2500);
+          const t = L.flat(await L.text(pg));
+          await pg.close();
+          return t;
+        };
+        const before = await tools();
+        const vote = await z.open('/vote', 'popup.html', 2500);
+        const typed = L.flat(await L.text(vote));
+        await c.shot(vote, 'vote-typed');
+        await vote.close();
+
+        const about = await z.open('/settings/about', 'popup.html', 2000);
+        await about.getByText('experimental features').first().click();
+        await about.waitForTimeout(700);
+        await c.shot(about, 'sheet');
+        const switches = await about.locator('[role=dialog] [role=switch]').count();
+        const voteOn = await L.toggle(about, 'vote', true);
+        await about.close();
+        const after = await tools();
+
+        const prodOk = !TILES.test(before) && /vote is off/.test(typed);
+        const betaOk = /vote/.test(before) && !/vote is off/.test(typed);
+        const ok = (beta ? betaOk : prodOk) && switches >= 7 && voteOn && /\bvote\b/.test(after);
+        return {
+          status: ok ? 'pass' : 'fail',
+          note: `${beta ? 'beta' : 'prod'}: tools "${before.slice(0, 90)}"; /vote typed: "${typed.slice(0, 50)}"; sheet has ${switches} switches; vote turned on -> tools "${after.slice(0, 90)}" (${c.dir}/sheet.png)`,
+        };
+      } finally {
+        await z.close();
+      }
+    },
+  },
 };

@@ -1,7 +1,8 @@
 // egress guard first: nothing may capture fetch or open a socket before it
 import '../net/egress-install';
 import '../install-console-quieting';
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode, Suspense, type ReactNode } from 'react';
+import { useExperiment, useExperimentsRead } from '../hooks/experiments';
 import { createRoot } from 'react-dom/client';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { AppErrorBoundary, reportRenderError } from '../components/error-boundary';
@@ -22,6 +23,21 @@ const LpPage = lazy(() =>
   import(/* webpackChunkName: "lp-page" */ '../routes/lp').then(m => ({ default: m.LpPage })),
 );
 
+/** off, this page is only a pointer to the switch; LpPage is never loaded */
+const LiquidityGate = ({ children }: { children: ReactNode }) => {
+  const on = useExperiment('liquidity');
+  if (!useExperimentsRead()) {
+    return null;
+  }
+  return on ? (
+    children
+  ) : (
+    <p className='min-h-screen bg-canvas p-8 text-body text-fg-muted'>
+      zec liquidity is off · an experiment, in zafu&apos;s settings › about
+    </p>
+  );
+};
+
 // the person using this page is what keeps the wallet unlocked (auto-lock)
 trackActivity();
 
@@ -38,7 +54,9 @@ createRoot(document.getElementById('root') as HTMLDivElement, {
   <StrictMode>
     <AppErrorBoundary>
       <Suspense fallback={<div className='min-h-screen bg-canvas' />}>
-        <LpPage />
+        <LiquidityGate>
+          <LpPage />
+        </LiquidityGate>
       </Suspense>
     </AppErrorBoundary>
   </StrictMode>,

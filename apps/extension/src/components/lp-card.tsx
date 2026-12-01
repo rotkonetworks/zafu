@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { isDone } from '../lp/flight';
 import { zecText } from '../lp/math';
 import { LP_PRELOAD, openLpPage } from '../lp/open';
+import { keepExperimentOn } from '../hooks/experiments';
 import { onLpChange, readLpPocket, type LpPocket } from '../lp/store';
 import { Sensitive } from './sensitive';
 import { BalanceGroup, BalanceRow } from './wallet/balance-rows';
@@ -38,7 +39,13 @@ export const LpCard = ({ storeId }: { storeId?: string }) => {
     return onLpChange(read);
   }, [storeId]);
   const moving = rec?.flight && !isDone(rec.flight) ? rec.flight : undefined;
-  if (!rec?.cache && !moving) {
+  const held = !!rec?.cache || !!moving;
+  useEffect(() => {
+    if (held) {
+      void keepExperimentOn('liquidity');
+    }
+  }, [held]);
+  if (!held) {
     return null;
   }
   return (
