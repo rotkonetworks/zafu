@@ -143,6 +143,7 @@ export interface PreloadHandle {
 const EXPERIMENT_SCREENS: Partial<Record<PopupScreen, Experiment>> = {
   stake: 'stake',
   vote: 'vote',
+  settingsVoting: 'vote',
 };
 
 export const screen = (name: PopupScreen, preload?: Preload) => {

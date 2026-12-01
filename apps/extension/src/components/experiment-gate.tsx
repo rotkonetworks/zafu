@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { Button } from '@repo/ui/components/ui/button';
 import {
   EXPERIMENTS,
@@ -37,4 +37,22 @@ export const experimentGate = (
     );
   };
   return Gate;
+};
+
+/**
+ * A page of its own (lp.html, buy.html) that is an experiment: off, a typed
+ * url finds only a pointer to the switch, and the page's chunk never loads.
+ */
+export const ExperimentPage = ({ id, children }: { id: Experiment; children: ReactNode }) => {
+  const on = useExperiment(id);
+  if (!useExperimentsRead()) {
+    return null;
+  }
+  return on ? (
+    children
+  ) : (
+    <p className='min-h-screen bg-canvas p-8 text-body text-fg-muted'>
+      {EXPERIMENTS[id].label} is off · an experiment, in zafu&apos;s settings › about
+    </p>
+  );
 };

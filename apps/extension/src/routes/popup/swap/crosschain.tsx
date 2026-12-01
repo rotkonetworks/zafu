@@ -590,7 +590,7 @@ export const CrosschainSwap = ({
   const [pickedToken, setToken] = useState<SwapToken>();
   const [typedAmount, setTyped] = useState(link?.link.amount);
   // by what arrives (a payment): the amount the recipient is owed, typed in "you get"
-  const [typedOut, setTypedOut] = useState(pay ? link?.link.out : undefined);
+  const [typedOut, setTypedOut] = useState(link?.link.out);
   // by what arrives, the paid figure last shown: a hint for the routes and the send fee
   const [hintIn, setHintIn] = useState<string>();
   const setAmount = (v: string | undefined) => {
@@ -728,7 +728,8 @@ export const CrosschainSwap = ({
   const inUnit = isFromZec ? 'zec' : unit;
   const outDecimals = isFromZec ? (token?.decimals ?? 8) : 8;
   const inDecimals = isFromZec ? 8 : (token?.decimals ?? 8);
-  const byOut = typedOut !== undefined;
+  // quoting by what arrives is an experiment (pay another chain)
+  const byOut = pay && typedOut !== undefined;
   const typedIn = typedAmount ?? defaultAmount(direction, maxZat, token);
   // the chips are shares of the zec there is: they belong to the paid side
   const quick = isFromZec && !byOut ? chips(maxZat) : [];

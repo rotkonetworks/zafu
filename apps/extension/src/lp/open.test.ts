@@ -14,11 +14,9 @@ describe('the way into lp.html', () => {
     document.head.innerHTML = '';
   });
 
-  it('with zec liquidity off, opens nothing and prefetches nothing', async () => {
-    const { openLpPage, preloadLpPage } = await load(false);
-    openLpPage();
+  it('with zec liquidity off, prefetches nothing', async () => {
+    const { preloadLpPage } = await load(false);
     preloadLpPage();
-    expect(create).not.toHaveBeenCalled();
     expect(document.head.querySelector('link[data-lp]')).toBeNull();
   });
 

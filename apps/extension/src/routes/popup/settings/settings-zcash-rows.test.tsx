@@ -23,6 +23,10 @@ vi.mock('../../../hooks/zcash-sync', () => ({
 vi.mock('../../../services/zcash-resync', () => ({ rescanZcash: vi.fn() }));
 vi.mock('../../../state/keyring/endpoint-latency', () => ({ measurePresetLatencies: vi.fn() }));
 vi.mock('./node-sheet', () => ({ NodeSheet: () => null }));
+const experiment = { vote: false };
+vi.mock('../../../hooks/experiments', () => ({
+  useExperiment: (id: 'vote') => experiment[id],
+}));
 vi.mock('../../../utils/navigate', () => ({ usePopupNav: () => () => undefined }));
 vi.mock('./settings-screen', () => ({
   SettingsScreen: ({ children }: { children: unknown }) => children,
@@ -70,7 +74,16 @@ describe('the zcash screen follows the enabled networks, not the active wallet',
     const text = document.body.textContent ?? '';
     expect(text).toContain('check transparent each block');
     expect(text).toContain('memo decoys');
-    expect(text).toContain('voting servers');
+    // vote is an experiment: its servers row only while it is on
+    expect(text).not.toContain('voting servers');
+  });
+
+  it('lists the voting servers once vote is on', async () => {
+    experiment.vote = true;
+    setup(['penumbra', 'zcash'], 'zidecar');
+    await render();
+    expect(document.body.textContent).toContain('voting servers');
+    experiment.vote = false;
   });
 
   it('while zcash is off: no zcash rows, and history stays reachable', async () => {

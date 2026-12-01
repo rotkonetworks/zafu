@@ -5,6 +5,7 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { AppErrorBoundary, reportRenderError } from '../components/error-boundary';
+import { ExperimentPage } from '../components/experiment-gate';
 import { trackActivity } from '../state/idle-activity';
 
 import '@repo/ui/styles/globals.css';
@@ -38,7 +39,9 @@ createRoot(document.getElementById('root') as HTMLDivElement, {
   <StrictMode>
     <AppErrorBoundary>
       <Suspense fallback={<div className='min-h-screen bg-canvas' />}>
-        <BuyPage />
+        <ExperimentPage id='buy'>
+          <BuyPage />
+        </ExperimentPage>
       </Suspense>
     </AppErrorBoundary>
   </StrictMode>,
