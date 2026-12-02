@@ -6,6 +6,25 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.9.0
+
+Experiments have their own switches: each door you did not ask for is now off
+in the code, not only hidden.
+
+### Settings
+
+- Settings > about > experimental features: one sheet with one switch per
+  experiment - vote, stake, trade, zec liquidity, pay another chain, in-wallet
+  buy, ledger shielded signing - instead of a single "beta features" toggle.
+- Off is off everywhere: a typed path or a link to a screen that is off shows
+  "off - an experiment" with one tap to turn it on, and that screen's chunk is
+  never loaded. lp.html and buy.html show only a pointer to the switch.
+- Voting servers and the in-wallet buy read as off, and are never asked for,
+  while their experiment is off - even if egress was allowed before.
+- Your old "beta features" choice still counts until you set an experiment on
+  its own, and anyone with a liquidity-pool position keeps zec liquidity on
+  once. Every switch rides the settings backup.
+
 ## 29.8.0
 
 The first store release since 29.7.1: it carries everything in 29.7.2 below,
