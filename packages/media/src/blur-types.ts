@@ -36,6 +36,6 @@ export interface VideoBlurOptions {
   assetBase?: string;
   /** model file name under assetBase. Default 'selfie_segmenter.tflite'. */
   modelFile?: string;
-  /** background blur strength in px (canvas filter). Default 10. */
+  /** background blur strength, roughly in px at 320x240 (2..20). Default 10. */
   blurPx?: number;
 }
