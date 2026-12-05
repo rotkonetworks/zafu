@@ -69,11 +69,6 @@ export const suggestWord = (word: string): string | null => {
   return best;
 };
 
-export interface ValidationField {
-  word: string;
-  index: number;
-}
-
 export const generateValidationFields = (
   seedPhrase: string[],
   amount: number,

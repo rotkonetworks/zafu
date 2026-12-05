@@ -36,4 +36,22 @@ describe('the same zigner scanned again', () => {
     expect(zigners).toHaveLength(1);
     expect(kr().selectedKeyInfo?.id).toBe(first);
   });
+
+  test('two different zigners without a ZID are both added, though they share a device id', async () => {
+    const kr = () => useStore.getState().keyRing;
+    await kr().setPassword('a-real-passw0rd');
+    const a = await kr().addZignerUnencrypted(
+      { viewingKey: 'em9yY2hhcmQtZnZr', accountIndex: 0, deviceId: 'zcash-unknown' },
+      'a',
+    );
+    const b = await kr().addZignerUnencrypted(
+      { viewingKey: 'b3RoZXItZnZr', accountIndex: 0, deviceId: 'zcash-unknown' },
+      'b',
+    );
+    expect(b).not.toBe(a);
+    const zigners = ((localMock.get('vaults') ?? []) as EncryptedVault[]).filter(
+      v => v.type === 'zigner-zafu',
+    );
+    expect(zigners).toHaveLength(2);
+  });
 });

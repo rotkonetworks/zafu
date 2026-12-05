@@ -11,8 +11,6 @@ import { QrScanner } from '../../../shared/components/qr-scanner';
 import { AnimatedQrScanner } from '../../../shared/components/animated-qr-scanner';
 import { PagePath } from '../paths';
 import { addPendingZignerWallets, pendingZignerAdds } from '../../../state/zigner-imports';
-import { setOnboardingValuesInStorage } from './persist-parameters';
-import { SEED_PHRASE_ORIGIN } from './password/types';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { Clipped } from '@repo/ui/components/ui/clipped';
 import { QrCode } from '../../../components/qr-code';
@@ -204,7 +202,6 @@ export const ImportZigner = () => {
       }
       await addPendingZignerWallets(adds, addZignerUnencrypted);
       if (firstWallet) {
-        await setOnboardingValuesInStorage(SEED_PHRASE_ORIGIN.ZIGNER);
       }
       clearZignerState();
       navigate(firstWallet ? PagePath.PERSONALIZE : PagePath.ONBOARDING_SUCCESS);

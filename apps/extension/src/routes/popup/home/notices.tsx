@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StatusSlot } from '@repo/ui/components/ui/status-slot';
-import { localExtStorage } from '@repo/storage-chrome/local';
 import { useStore } from '../../../state';
 import { selectEffectiveKeyInfo } from '../../../state/keyring';
 import { PopupPath } from '../paths';
@@ -31,38 +30,20 @@ export const BackupNudge = ({
   </StatusSlot>
 );
 
-/** shown on home and receive until the phrase is backed up; dismissing hides
- *  only this screen for now and never marks seedPhraseBackedUp */
+/** shown on home and receive until the wallet's word check passes;
+ *  dismissing hides it for this wallet while this screen stays open */
 export const useBackupNudge = () => {
   const key = useStore(selectEffectiveKeyInfo);
   const navigate = useNavigate();
-  const [needed, setNeeded] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState<string>();
 
-  useEffect(() => {
-    setDismissed(false);
-    if (key?.type !== 'mnemonic') {
-      setNeeded(false);
-      return;
-    }
-    let cancelled = false;
-    void localExtStorage.get('seedPhraseBackedUp').then(done => {
-      if (!cancelled) {
-        setNeeded(done !== true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [key?.type, key?.id]);
-
-  if (!needed || dismissed) {
+  if (key?.type !== 'mnemonic' || key.insensitive['backedUp'] === true || dismissed === key.id) {
     return null;
   }
   return (
     <BackupNudge
-      onBackUp={() => navigate(PopupPath.SETTINGS_RECOVERY_PASSPHRASE)}
-      onDismiss={() => setDismissed(true)}
+      onBackUp={() => navigate(`${PopupPath.SETTINGS_RECOVERY_PASSPHRASE}?id=${key.id}`)}
+      onDismiss={() => setDismissed(key.id)}
     />
   );
 };

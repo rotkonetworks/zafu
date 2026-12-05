@@ -3,11 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { Input } from '@repo/ui/components/ui/input';
 import { Sheet } from '@repo/ui/components/ui/sheet';
 import { QrCode } from '../../../components/qr-code';
+import { PhraseCheck } from '../../../components/phrase-check';
 import { useStore } from '../../../state';
 import { passwordSelector } from '../../../state/password';
 import { selectEffectiveKeyInfo, selectGetMnemonic } from '../../../state/keyring';
 import { useBackNav } from '../../../utils/navigate';
-import { localExtStorage } from '@repo/storage-chrome/local';
 import { SettingsScreen } from './settings-screen';
 import { PopupPath } from '../paths';
 import { Button } from '@repo/ui/components/ui/button';
@@ -32,6 +32,10 @@ export const SettingsPassphrase = () => {
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [checkError, setCheckError] = useState<string>();
+  const [marking, setMarking] = useState(false);
+  const markBackedUp = useStore(s => s.keyRing.markBackedUp);
 
   // re-cover automatically; only ticking while actually revealed, and reset
   // whenever the user asks to see the words again.
@@ -54,8 +58,6 @@ export const SettingsPassphrase = () => {
         if (await isPassword(password)) {
           setPassword('');
           setPhrase((await getMnemonic(vault.id)).trim().split(/\s+/));
-          // revealing the phrase counts as possessing it - clear the home nudge
-          void localExtStorage.set('seedPhraseBackedUp', true);
         } else {
           setWrong(true);
         }
@@ -67,6 +69,25 @@ export const SettingsPassphrase = () => {
 
   const shown = phrase.length > 0;
   const hot = vault?.type === 'mnemonic';
+  // seeing the words proves only the password; the check proves the paper
+  const unchecked = hot && shown && vault.insensitive['backedUp'] !== true;
+  const passed = () => {
+    if (marking) {
+      return;
+    }
+    setMarking(true);
+    setCheckError(undefined);
+    markBackedUp(vault!.id).then(
+      () => {
+        setMarking(false);
+        setCheckOpen(false);
+      },
+      () => {
+        setMarking(false);
+        setCheckError('something went wrong in zafu · please tap the last word again');
+      },
+    );
+  };
   const note = wrong ? "that doesn't match · please try again" : error;
 
   return (
@@ -146,12 +167,39 @@ export const SettingsPassphrase = () => {
               continue
             </Button>
           </>
+        ) : unchecked ? (
+          <>
+            <Button
+              variant='secondary'
+              className='w-[110px]'
+              data-preload={PopupPath.SETTINGS_SECURITY}
+              onClick={back}
+            >
+              not now
+            </Button>
+            <Button
+              className='flex-1'
+              onClick={() => {
+                // the answers must come from the paper, not from this screen
+                setRevealed(false);
+                setCheckOpen(true);
+              }}
+            >
+              i wrote it down
+            </Button>
+          </>
         ) : (
           <Button className='flex-1' data-preload={PopupPath.SETTINGS_SECURITY} onClick={back}>
             done
           </Button>
         )}
       </div>
+
+      <Sheet open={checkOpen} onOpenChange={setCheckOpen} title='quick check'>
+        {checkOpen && (
+          <PhraseCheck phrase={phrase} busy={marking} failNote={checkError} onPass={passed} />
+        )}
+      </Sheet>
 
       <Sheet open={qrOpen} onOpenChange={setQrOpen} title='back up to zigner'>
         <div className='flex justify-center'>

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { SEED_PHRASE_ORIGIN } from './types';
 import { PagePath } from '../../paths';
 import { localExtStorage } from '@repo/storage-chrome/local';
-import { setOnboardingValuesInStorage } from '../persist-parameters';
 import { PENDING_ZCASH_BIRTHDAY_KEY } from '../constants';
 import { useStore } from '../../../../state';
 import { keyRingSelector } from '../../../../state/keyring';
@@ -124,7 +123,7 @@ export const useFinalizeOnboarding = () => {
     clearZignerState();
   };
 
-  const addMnemonic = async (password: string, origin: SEED_PHRASE_ORIGIN) => {
+  const addMnemonic = async (password: string, origin: SEED_PHRASE_ORIGIN, checked: boolean) => {
     await zcashOnly();
     // Recover/import is idempotent by walletId: recovering the same seed
     // derives the same key, and the wallet layer must NOT create a second
@@ -132,7 +131,7 @@ export const useFinalizeOnboarding = () => {
     // bug). Adding an already-present wallet is therefore treated as
     // success - the existing record is selected rather than duplicated -
     // so this call must not be made to throw on "already exists".
-    await addWallet(password, origin);
+    await addWallet(password, origin, checked);
   };
 
   const ADD: Partial<Record<SEED_PHRASE_ORIGIN, (password: string) => Promise<void>>> = {
@@ -140,7 +139,7 @@ export const useFinalizeOnboarding = () => {
     [SEED_PHRASE_ORIGIN.VIEWING_KEY]: addViewingKey,
   };
 
-  const finalize = async (origin: SEED_PHRASE_ORIGIN, password: string) => {
+  const finalize = async (origin: SEED_PHRASE_ORIGIN, password: string, checked = false) => {
     if (loading) {
       return;
     }
@@ -155,9 +154,7 @@ export const useFinalizeOnboarding = () => {
       setLoading(true);
       setError(undefined);
 
-      await (ADD[origin] ?? (pw => addMnemonic(pw, origin)))(password);
-
-      await setOnboardingValuesInStorage(origin);
+      await (ADD[origin] ?? (pw => addMnemonic(pw, origin, checked)))(password);
 
       // apply zcash birthday from onboarding (stored in sessionStorage by the
       // birthday step). Only the import paths have one - a fresh wallet syncs

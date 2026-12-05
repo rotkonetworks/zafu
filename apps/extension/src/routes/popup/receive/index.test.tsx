@@ -9,23 +9,12 @@ import { createRoot, type Root } from 'react-dom/client';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const navigate = vi.fn();
-const storage = vi.hoisted(() => ({
-  seedPhraseBackedUp: undefined as boolean | undefined,
-  set: vi.fn(),
-}));
-const state = vi.hoisted(() => ({
-  key: { id: 'v1', type: 'mnemonic' } as { id: string; type: string } | undefined,
-}));
+type Key = { id: string; type: string; insensitive: Record<string, unknown> };
+const state = vi.hoisted(() => ({ key: undefined as Key | undefined }));
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigate,
   useLocation: () => ({ key: 'k1', search: '', state: null }),
-}));
-vi.mock('@repo/storage-chrome/local', () => ({
-  localExtStorage: {
-    get: async (k: string) => (k === 'seedPhraseBackedUp' ? storage.seedPhraseBackedUp : undefined),
-    set: storage.set,
-  },
 }));
 vi.mock('../../../state', () => ({
   useStore: (sel: (s: unknown) => unknown) => sel({}),
@@ -74,10 +63,8 @@ describe('receive backup reminder', () => {
   };
 
   beforeEach(() => {
-    storage.seedPhraseBackedUp = undefined;
-    storage.set.mockClear();
     navigate.mockClear();
-    state.key = { id: 'v1', type: 'mnemonic' };
+    state.key = { id: 'v1', type: 'mnemonic', insensitive: {} };
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -94,7 +81,7 @@ describe('receive backup reminder', () => {
     const action = [...host.querySelectorAll('button')].find(b => b.textContent === 'back up');
     expect(action).toBeDefined();
     act(() => action!.click());
-    expect(navigate).toHaveBeenCalledWith('/settings/recovery-passphrase');
+    expect(navigate).toHaveBeenCalledWith('/settings/recovery-passphrase?id=v1');
   });
 
   it('dismisses without marking backed up', async () => {
@@ -102,11 +89,10 @@ describe('receive backup reminder', () => {
     const close = host.querySelector('button[aria-label="not now"]') as HTMLButtonElement;
     act(() => close.click());
     expect(host.textContent).not.toContain("your recovery phrase isn't backed up yet");
-    expect(storage.set).not.toHaveBeenCalled();
   });
 
   it('does not remind once backed up', async () => {
-    storage.seedPhraseBackedUp = true;
+    state.key = { id: 'v1', type: 'mnemonic', insensitive: { backedUp: true } };
     await mount();
     expect(host.textContent).not.toContain("your recovery phrase isn't backed up yet");
   });

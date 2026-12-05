@@ -136,7 +136,13 @@ export interface KeyRingSlice {
   checkPassword: (password: string) => Promise<boolean>;
 
   /** `generated`: zafu made this phrase just now (its penumbra sync starts at the tip) */
-  newMnemonicKey: (mnemonic: string, name: string, generated?: boolean) => Promise<string>;
+  /** backedUp: the person showed the phrase exists outside this browser (typed it in, or passed the check) */
+  newMnemonicKey: (
+    mnemonic: string,
+    name: string,
+    generated?: boolean,
+    backedUp?: boolean,
+  ) => Promise<string>;
   newZignerZafuKey: (data: ZignerZafuImport, name: string) => Promise<string>;
   addZignerUnencrypted: (data: ZignerZafuImport, name: string) => Promise<string>;
   /** add a Ledger cold-signer account (flag-gated hardware-wallet scaffolding).
@@ -146,6 +152,8 @@ export interface KeyRingSlice {
   newFrostMultisigKey: (params: FrostMultisigParams) => Promise<string>;
   selectKeyRing: (vaultId: string) => Promise<void>;
   renameKeyRing: (vaultId: string, newName: string) => Promise<void>;
+  /** only on evidence: a passed word check, never a reveal or a dismissal */
+  markBackedUp: (vaultId: string) => Promise<void>;
   deleteKeyRing: (vaultId: string, opts?: { allowAppManaged?: boolean }) => Promise<void>;
   /** every wallet and its data off this computer (forgot password, last wallet removed) */
   /** `then`: the onboarding page to open once the erase has finished */
@@ -470,7 +478,12 @@ export const createKeyRingSlice =
 
       // ── vault creation ──
 
-      newMnemonicKey: async (mnemonic: string, name: string, generated = false) => {
+      newMnemonicKey: async (
+        mnemonic: string,
+        name: string,
+        generated = false,
+        backedUp = false,
+      ) => {
         // Per-seed identity. deriveZid(mnemonic) is deterministic from the
         // mnemonic (HMAC-SHA512 root -> ed25519), so the same seed always yields
         // the same zid publicKey. It is stored in the vault's insensitive
@@ -495,11 +508,9 @@ export const createKeyRingSlice =
           // a vault already stored as penumbra-only: importing the same
           // phrase again lifts the limit (only that field; the sealed seed
           // stays as it is) instead of creating a duplicate
-          if (mergeTarget.insensitive['supportedNetworks']) {
-            const { supportedNetworks: _, ...rest } = mergeTarget.insensitive;
-            mergeTarget.insensitive = rest;
-            await local.set('vaults', vaults);
-          }
+          const { supportedNetworks: _, ...rest } = mergeTarget.insensitive;
+          mergeTarget.insensitive = backedUp ? { ...rest, backedUp: true } : rest;
+          await local.set('vaults', vaults);
           await local.set('selectedVaultId', mergeTarget.id);
           const keyInfos = vaultsToKeyInfos(vaults, mergeTarget.id);
           set(state => {
@@ -513,6 +524,9 @@ export const createKeyRingSlice =
         const encryptedData = await encrypt(ctx, mnemonic);
         const vault = buildMnemonicVault(vaultId, name, encryptedData);
         vault.insensitive['zid'] = zid.publicKey;
+        if (backedUp) {
+          vault.insensitive['backedUp'] = true;
+        }
 
         const newVaults = [vault, ...vaults];
         await local.set('vaults', newVaults);
@@ -645,16 +659,46 @@ export const createKeyRingSlice =
           return mergedVaultId;
         }
 
-        // the same device and account scanned again: the wallet is already
-        // here, so select it, as re-importing a phrase does. Nothing is
-        // rewritten; the person's goal is met, so it is not an error.
-        const already = existingVaults.find(
-          v =>
-            v.type === 'zigner-zafu' &&
-            v.insensitive['deviceId'] === data.deviceId &&
-            v.insensitive['accountIndex'] === data.accountIndex,
-        );
-        if (already) {
+        // the wallet this code's own keys already belong to. Matched on the
+        // keys, never deviceId: codes without a ZID share placeholder device
+        // ids ("zcash-unknown"), so two different zigners can carry one.
+        const holderOf = async (): Promise<{ vaultId?: string; network: string } | undefined> => {
+          if (data.viewingKey) {
+            const zcash = ((await local.get('zcashWallets')) ?? []) as ZcashWalletJson[];
+            // a pre-UR code carries the raw orchard key, stored as it came
+            const w = zcash.find(
+              w => w.orchardFvk === data.viewingKey || zcashViewKey(w) === data.viewingKey,
+            );
+            if (w) {
+              return { vaultId: w.vaultId, network: 'zcash' };
+            }
+          }
+          if (data.fullViewingKey) {
+            const { FullViewingKey } =
+              await import('@penumbra-zone/protobuf/penumbra/core/keys/v1/keys_pb');
+            for (const w of (await local.get('penumbraWallets')) ?? []) {
+              try {
+                const inner = FullViewingKey.fromJsonString(w.fullViewingKey).inner;
+                if (btoa(String.fromCharCode(...inner)) === data.fullViewingKey) {
+                  return { vaultId: w.vaultId, network: 'penumbra' };
+                }
+              } catch {
+                // an unreadable record matches nothing
+              }
+            }
+          }
+          return undefined;
+        };
+        const holder = await holderOf();
+        if (holder) {
+          // the same code scanned again: select that wallet, as re-importing a
+          // phrase does. Nothing is rewritten; the person's goal is met.
+          const already = existingVaults.find(
+            v => v.id === holder.vaultId && v.type === 'zigner-zafu',
+          );
+          if (!already) {
+            throw new Error(`a wallet with this ${holder.network} viewing key already exists`);
+          }
           await local.set('selectedVaultId', already.id);
           const keyInfos = vaultsToKeyInfos(existingVaults, already.id);
           set(state => {
@@ -662,35 +706,6 @@ export const createKeyRingSlice =
             state.keyRing.selectedKeyInfo = keyInfos.find(k => k.isSelected);
           });
           return already.id;
-        }
-        // also check zcash wallets for matching FVK (catches cross-device duplicates)
-        if (data.viewingKey) {
-          const existingZcash = ((await local.get('zcashWallets')) ?? []) as ZcashWalletJson[];
-          if (existingZcash.some(w => zcashViewKey(w) === data.viewingKey)) {
-            throw new Error('a wallet with this zcash viewing key already exists');
-          }
-        }
-        // check penumbra wallets for matching FVK
-        if (data.fullViewingKey) {
-          const existingPenumbra = (await local.get('penumbraWallets')) ?? [];
-          const fvkB64 = data.fullViewingKey;
-          // penumbra wallets store FVK as JSON string - compare via base64 of inner bytes
-          for (const w of existingPenumbra) {
-            try {
-              const { FullViewingKey } =
-                await import('@penumbra-zone/protobuf/penumbra/core/keys/v1/keys_pb');
-              const existing = FullViewingKey.fromJsonString(w.fullViewingKey);
-              const existingB64 = btoa(String.fromCharCode(...existing.inner));
-              if (existingB64 === fvkB64) {
-                throw new Error('a wallet with this penumbra viewing key already exists');
-              }
-            } catch (e) {
-              if (e instanceof Error && e.message.includes('already exists')) {
-                throw e;
-              }
-              // parse error - skip this wallet
-            }
-          }
         }
 
         const vaultId = generateVaultId();
@@ -996,6 +1011,25 @@ export const createKeyRingSlice =
         });
       },
 
+      markBackedUp: async (vaultId: string) => {
+        const vaults = ((await local.get('vaults')) ?? []) as EncryptedVault[];
+        const target = vaults.find(v => v.id === vaultId);
+        if (target?.type !== 'mnemonic' || target.insensitive['backedUp'] === true) {
+          return;
+        }
+        const updatedVaults = vaults.map(v =>
+          v.id === vaultId ? { ...v, insensitive: { ...v.insensitive, backedUp: true } } : v,
+        );
+        await local.set('vaults', updatedVaults);
+
+        const selectedId = await local.get('selectedVaultId');
+        const keyInfos = vaultsToKeyInfos(updatedVaults, selectedId);
+        set(state => {
+          state.keyRing.keyInfos = keyInfos;
+          state.keyRing.selectedKeyInfo = keyInfos.find(k => k.isSelected);
+        });
+      },
+
       eraseAll: async (then?: string) => {
         await nukeAllWalletData(session, local, then);
         set(state => {
@@ -1291,6 +1325,7 @@ const KEY_USERS = [
   'newFrostMultisigKey',
   'selectKeyRing',
   'renameKeyRing',
+  'markBackedUp',
   'eraseAll',
   'deleteKeyRing',
   'setMultisigHidden',
