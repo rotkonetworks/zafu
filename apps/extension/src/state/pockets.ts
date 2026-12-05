@@ -43,6 +43,8 @@ export type PocketBook = Record<string, WalletPockets>;
 
 export const POCKETS_STORAGE_KEY = 'zcashPockets';
 const MAIN: Pocket = { account: 0, name: 'main' };
+/** parser/storage DoS bound on untrusted backup input, not a product cap */
+const MAX_STORED_POCKETS = 256;
 
 /** a wallet's pockets; a wallet nobody has touched has just "main" */
 export const pocketsOf = (book: PocketBook, owner: string): Pocket[] =>
@@ -70,6 +72,9 @@ export const addPocket = (
     throw new Error(`account ${at} is already a pocket here`);
   }
   const account = at ?? Math.max(...pockets.map(p => p.account)) + 1;
+  if (!isAccountIndex(account)) {
+    throw new Error(`invalid zip32 account index: ${account}`);
+  }
   const pocket: Pocket = {
     account,
     name: name.trim() || `pocket ${account}`,
@@ -227,12 +232,14 @@ export const sanitizePocketBook = (raw: unknown): PocketBook => {
     const pockets = (Array.isArray(entry?.pockets) ? entry.pockets : [])
       .filter(isPocket)
       .filter(p => !seen.has(p.account) && seen.add(p.account))
-      .map(neverHideMain);
+      .map(neverHideMain)
+      .slice(0, MAX_STORED_POCKETS);
     if (!pockets.some(p => p.account === 0)) {
       pockets.unshift(MAIN);
     }
-    const active = pockets.some(p => p.account === entry?.active && !p.hidden) ? entry.active! : 0;
-    out[owner] = { pockets, active };
+    const bounded = pockets.slice(0, MAX_STORED_POCKETS);
+    const active = bounded.some(p => p.account === entry?.active && !p.hidden) ? entry.active! : 0;
+    out[owner] = { pockets: bounded, active };
   }
   return out;
 };

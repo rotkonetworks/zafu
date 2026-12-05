@@ -4,6 +4,16 @@ import { importSelector } from '../state/seed-phrase/import';
 import { keyRingSelector } from '../state/keyring';
 import { SEED_PHRASE_ORIGIN } from '../routes/page/onboarding/password/types';
 
+/** next unused default label: "Wallet 1", "Wallet 2", ... */
+export const nextWalletName = (existing: readonly { name: string }[]): string => {
+  const taken = new Set(existing.map(w => w.name.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`wallet ${n}`)) {
+    n++;
+  }
+  return `Wallet ${n}`;
+};
+
 /**
  * creates a new wallet using the keyring system
  * stores mnemonic encrypted, networks are derived lazily
@@ -26,6 +36,7 @@ export const useAddWallet = () => {
     // a typed import came from outside this browser; a new phrase counts as
     // backed up only once its word check passed
     const generated = origin === SEED_PHRASE_ORIGIN.NEWLY_GENERATED;
-    await newMnemonicKey(mnemonic, 'Wallet 1', generated, !generated || checked);
+    const name = nextWalletName(useStore.getState().keyRing.keyInfos);
+    await newMnemonicKey(mnemonic, name, generated, !generated || checked);
   };
 };

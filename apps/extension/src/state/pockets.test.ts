@@ -126,6 +126,31 @@ describe('pocket book', () => {
     expect(book['z']!.pockets.map(p => p.account)).toEqual([...Array(21).keys()]);
   });
 
+  test('add refuses overflowing past the ZIP 32 account bound', () => {
+    const atMax: PocketBook = {
+      z: {
+        pockets: [
+          { account: 0, name: 'main' },
+          { account: 0x7fffffff, name: 'top' },
+        ],
+        active: 0,
+      },
+    };
+    expect(() => addPocket(atMax, 'z', 'past max')).toThrow(/invalid zip32 account index/);
+  });
+
+  test('sanitizePocketBook bounds untrusted backup input and keeps main', () => {
+    const raw = {
+      z: {
+        pockets: Array.from({ length: 400 }, (_, i) => ({ account: i + 1, name: `p${i + 1}` })),
+        active: 0,
+      },
+    };
+    const book = sanitizePocketBook(raw);
+    expect(book['z']!.pockets).toHaveLength(256);
+    expect(book['z']!.pockets[0]!.account).toBe(0);
+  });
+
   test('rename trims, ignores blanks and unknown pockets', () => {
     const book = addPocket({}, 'z', 'a');
     expect(renamePocket(book, 'z', 1, ' b ')['z']!.pockets[1]!.name).toBe('b');
