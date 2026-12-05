@@ -6,6 +6,33 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.10.0
+
+Per-wallet backup verification, unlimited wallets and pockets, and cleaner call blur.
+
+### Security
+
+- Backup status now lives on each recovery-phrase wallet and is only marked once
+  proven outside this browser - by a typed import or passing the 3-word check in
+  onboarding or settings > recovery phrase. Revealing or dismissing no longer
+  silences the reminder, and one wallet's backup never silences another's.
+- Rescanning a Zigner without a ZID matches existing wallets by viewing key
+  instead of placeholder device id, so two distinct Zigners can both be added.
+
+### Wallets
+
+- Removed the one-phrase-wallet UI restriction in settings > wallets and the
+  add-wallet sheet, and lifted the 10-pocket cap (keeping ZIP 32 index checks
+  and an internal parser bound for untrusted backups).
+- Importing an additional recovery phrase keeps your configured Zcash node,
+  auto-numbers the wallet label, asks once for your existing Zafu password, and
+  skips first-run personalization.
+
+### Calls
+
+- Stamped call signaling, held offers, and WebGL2 background blur without edge
+  halos.
+
 ## 29.9.0
 
 Experiments have their own switches: each door you did not ask for is now off
