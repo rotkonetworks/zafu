@@ -23,9 +23,6 @@ import { selectActiveZcashWallet, selectZcashIsMainnet } from './wallets';
 import { chainStoreId, isAccountIndex, pocketStoreId } from './pocket-id';
 import { isZignerSigner } from './zigner-pocket';
 
-/** open question: the cap keeps scanning cost bounded (see report) */
-export const MAX_POCKETS = 10;
-
 export interface Pocket {
   account: number;
   name: string;
@@ -46,6 +43,8 @@ export type PocketBook = Record<string, WalletPockets>;
 
 export const POCKETS_STORAGE_KEY = 'zcashPockets';
 const MAIN: Pocket = { account: 0, name: 'main' };
+/** parser/storage DoS bound on untrusted backup input, not a product cap */
+const MAX_STORED_POCKETS = 256;
 
 /** a wallet's pockets; a wallet nobody has touched has just "main" */
 export const pocketsOf = (book: PocketBook, owner: string): Pocket[] =>
@@ -69,13 +68,13 @@ export const addPocket = (
   at?: number,
 ): PocketBook => {
   const pockets = pocketsOf(book, owner);
-  if (pockets.length >= MAX_POCKETS) {
-    throw new Error(`at most ${MAX_POCKETS} pockets`);
-  }
   if (at !== undefined && (!isAccountIndex(at) || pockets.some(p => p.account === at))) {
     throw new Error(`account ${at} is already a pocket here`);
   }
   const account = at ?? Math.max(...pockets.map(p => p.account)) + 1;
+  if (!isAccountIndex(account)) {
+    throw new Error(`invalid zip32 account index: ${account}`);
+  }
   const pocket: Pocket = {
     account,
     name: name.trim() || `pocket ${account}`,
@@ -128,7 +127,7 @@ export interface PenumbraAccountRow {
  * The penumbra accounts to list. One viewing key finds notes for every
  * account, so any account holding funds is listed beside the pockets, for
  * any wallet kind. Such an account is not a pocket: it starts no zcash store
- * or scan, is outside MAX_POCKETS, and needs nothing stored, so it comes back
+ * or scan, and needs nothing stored, so it comes back
  * after a restore once sync finds its notes. Main and the active account
  * always show, so the selection is never off the list.
  */
@@ -234,12 +233,13 @@ export const sanitizePocketBook = (raw: unknown): PocketBook => {
       .filter(isPocket)
       .filter(p => !seen.has(p.account) && seen.add(p.account))
       .map(neverHideMain)
-      .slice(0, MAX_POCKETS);
+      .slice(0, MAX_STORED_POCKETS);
     if (!pockets.some(p => p.account === 0)) {
       pockets.unshift(MAIN);
     }
-    const active = pockets.some(p => p.account === entry?.active && !p.hidden) ? entry.active! : 0;
-    out[owner] = { pockets: pockets.slice(0, MAX_POCKETS), active };
+    const bounded = pockets.slice(0, MAX_STORED_POCKETS);
+    const active = bounded.some(p => p.account === entry?.active && !p.hidden) ? entry.active! : 0;
+    out[owner] = { pockets: bounded, active };
   }
   return out;
 };
@@ -267,9 +267,7 @@ export const mergePocketBooks = (
       const have = byAccount.get(p.account);
       byAccount.set(p.account, have && mode === 'merge' ? have : { ...have, ...p });
     }
-    const pockets = [...byAccount.values()]
-      .sort((a, b) => a.account - b.account)
-      .slice(0, MAX_POCKETS);
+    const pockets = [...byAccount.values()].sort((a, b) => a.account - b.account);
     out[owner] = { pockets, active: mode === 'replace' ? theirs.active : mine.active };
   }
   return sanitizePocketBook(out);

@@ -82,24 +82,28 @@ export const useFinalizeOnboarding = () => {
   // Both fresh and imported wallets are Zcash only out of onboarding - no
   // network-select screen anywhere in this flow. Penumbra (same seed,
   // derivable any time) is a settings > networks toggle once the wallet exists.
-  const zcashOnly = async () => {
+  // Only seed the built-in endpoint on a fresh profile so adding another wallet
+  // never silently resets a user's custom zcash node.
+  const zcashOnly = async (firstWallet: boolean) => {
     if (!enabledNetworks.includes('zcash')) {
       await toggleNetwork('zcash');
     }
     await setActiveNetwork('zcash');
-    const preset = ZCASH_MAINNET_ENDPOINTS.find(p => p.id === defaultZcashEndpoint().id);
-    if (preset) {
-      await setNetworkEndpoint('zcash', preset.url);
+    if (firstWallet) {
+      const preset = ZCASH_MAINNET_ENDPOINTS.find(p => p.id === defaultZcashEndpoint().id);
+      if (preset) {
+        await setNetworkEndpoint('zcash', preset.url);
+      }
     }
   };
 
   // a watch-only wallet: sealed under the real password, never airgap-only
-  const addViewingKey = async (password: string) => {
+  const addViewingKey = async (password: string, firstWallet: boolean) => {
     if (!viewingKey) {
       throw new Error('no viewing key to add');
     }
     await setPassword(password);
-    await zcashOnly();
+    await zcashOnly(firstWallet);
     await addZignerUnencrypted(await viewingKeyImport(viewingKey), 'viewing key');
   };
 
@@ -123,8 +127,13 @@ export const useFinalizeOnboarding = () => {
     clearZignerState();
   };
 
-  const addMnemonic = async (password: string, origin: SEED_PHRASE_ORIGIN, checked: boolean) => {
-    await zcashOnly();
+  const addMnemonic = async (
+    password: string,
+    origin: SEED_PHRASE_ORIGIN,
+    checked: boolean,
+    firstWallet: boolean,
+  ) => {
+    await zcashOnly(firstWallet);
     // Recover/import is idempotent by walletId: recovering the same seed
     // derives the same key, and the wallet layer must NOT create a second
     // record for it (that was the "same wallet appears multiple times"
@@ -134,8 +143,10 @@ export const useFinalizeOnboarding = () => {
     await addWallet(password, origin, checked);
   };
 
-  const ADD: Partial<Record<SEED_PHRASE_ORIGIN, (password: string) => Promise<void>>> = {
-    [SEED_PHRASE_ORIGIN.ZIGNER]: addZigner,
+  const ADD: Partial<
+    Record<SEED_PHRASE_ORIGIN, (password: string, firstWallet: boolean) => Promise<void>>
+  > = {
+    [SEED_PHRASE_ORIGIN.ZIGNER]: password => addZigner(password),
     [SEED_PHRASE_ORIGIN.VIEWING_KEY]: addViewingKey,
   };
 
@@ -148,13 +159,17 @@ export const useFinalizeOnboarding = () => {
     // rollback did remove('vaults'), which deleted every wallet on the
     // profile - a failed import must never take out the user's other wallets.
     const snapshot = await chrome.storage.local.get(ROLLBACK_KEYS);
+    const firstWallet = !Array.isArray(snapshot['vaults']) || snapshot['vaults'].length === 0;
     const { passwordKey: keyBefore } = await chrome.storage.session.get('passwordKey');
 
     try {
       setLoading(true);
       setError(undefined);
 
-      await (ADD[origin] ?? (pw => addMnemonic(pw, origin, checked)))(password);
+      await (ADD[origin] ?? ((pw, first) => addMnemonic(pw, origin, checked, first)))(
+        password,
+        firstWallet,
+      );
 
       // apply zcash birthday from onboarding (stored in sessionStorage by the
       // birthday step). Only the import paths have one - a fresh wallet syncs
@@ -190,7 +205,9 @@ export const useFinalizeOnboarding = () => {
       }
       sessionStorage.removeItem(PENDING_ZCASH_BIRTHDAY_KEY);
 
-      navigate(PagePath.PERSONALIZE, { state: { origin } });
+      navigate(firstWallet ? PagePath.PERSONALIZE : PagePath.ONBOARDING_SUCCESS, {
+        state: { origin },
+      });
     } catch (e) {
       console.error('[onboarding] finalize failed', e);
       setError(

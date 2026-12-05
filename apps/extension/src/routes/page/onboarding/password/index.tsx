@@ -8,6 +8,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { cn } from '@repo/ui/lib/utils';
 import { Button } from '@repo/ui/components/ui/button';
 import { Input } from '@repo/ui/components/ui/input';
+import { useStore } from '../../../../state';
 import { usePageNav } from '../../../../utils/navigate';
 import { PagePath } from '../../paths';
 import { PENDING_ZCASH_BIRTHDAY_KEY } from '../constants';
@@ -35,6 +36,13 @@ export const SetPassword = () => {
   const navigate = usePageNav();
   const origin = originOf(useLocation().pathname) ?? SEED_PHRASE_ORIGIN.IMPORTED;
   const onboarding = useOnboarding();
+  // an existing profile (other than a legacy airgap-only one with no password)
+  // already has a master password: ask for it once instead of asking to set one
+  const hasPassword = useStore(
+    s =>
+      s.keyRing.keyInfos.length > 0 &&
+      !s.keyRing.keyInfos.every(k => k.insensitive['airgapOnly'] === true),
+  );
   // only a path that keeps its password has one to come back to
   const kept = KEEPS[origin] ? onboarding.password : '';
   const [password, setPassword] = useState(kept);
@@ -60,10 +68,11 @@ export const SetPassword = () => {
   const [strengthLabel, strengthColor] = STRENGTH[strength]!;
   const match = again.length > 0 && again === password;
   const mismatch = again.length >= password.length && again.length > 0 && !match;
+  const canSubmit = hasPassword ? password.length > 0 : match;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!match || loading) {
+    if (!canSubmit || loading) {
       return;
     }
     const next = KEEPS[origin];
@@ -77,8 +86,14 @@ export const SetPassword = () => {
 
   return (
     <form onSubmit={submit} className='flex flex-col gap-[22px]'>
-      <h1 className='font-display text-[38px] text-fg-high'>set a password</h1>
-      <p className='text-body text-fg-muted'>unlocks zafu on this computer</p>
+      <h1 className='font-display text-[38px] text-fg-high'>
+        {hasPassword ? 'enter your password' : 'set a password'}
+      </h1>
+      <p className='text-body text-fg-muted'>
+        {hasPassword
+          ? 'uses the password zafu already has on this computer'
+          : 'unlocks zafu on this computer'}
+      </p>
 
       <div className='flex flex-col gap-2'>
         <label htmlFor='pw' className='text-label text-fg-muted'>
@@ -88,54 +103,69 @@ export const SetPassword = () => {
           id='pw'
           type='password'
           autoFocus
-          autoComplete='new-password'
+          autoComplete={hasPassword ? 'current-password' : 'new-password'}
           value={password}
           onChange={e => setPassword(e.target.value)}
           className='h-[54px] px-4 text-[15px]'
         />
-        <div className='flex h-[18px] items-center gap-2' aria-live='polite'>
-          {password && (
-            <>
-              <span className='flex gap-[3px]' aria-hidden='true'>
-                {[1, 2, 3, 4].map(i => (
-                  <span
-                    key={i}
-                    className={cn('h-[3px] w-7', i <= strength ? strengthColor : 'bg-border-hard')}
-                  />
-                ))}
-              </span>
-              <span className='text-[11px] text-fg-muted'>{strengthLabel}</span>
-            </>
-          )}
+        {!hasPassword && (
+          <div className='flex h-[18px] items-center gap-2' aria-live='polite'>
+            {password && (
+              <>
+                <span className='flex gap-[3px]' aria-hidden='true'>
+                  {[1, 2, 3, 4].map(i => (
+                    <span
+                      key={i}
+                      className={cn(
+                        'h-[3px] w-7',
+                        i <= strength ? strengthColor : 'bg-border-hard',
+                      )}
+                    />
+                  ))}
+                </span>
+                <span className='text-[11px] text-fg-muted'>{strengthLabel}</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!hasPassword && (
+        <div className='flex flex-col gap-2'>
+          <label htmlFor='pw-again' className='text-label text-fg-muted'>
+            again
+          </label>
+          <Input
+            id='pw-again'
+            type='password'
+            autoComplete='new-password'
+            variant={mismatch ? 'warn' : 'default'}
+            value={again}
+            onChange={e => setAgain(e.target.value)}
+            className='h-[54px] px-4 text-[15px]'
+          />
+          <span
+            className={cn('h-[18px] text-[11px]', match ? 'text-green' : 'text-warning')}
+            aria-live='polite'
+          >
+            {match ? 'they match' : mismatch ? "these don't match yet" : ''}
+          </span>
         </div>
-      </div>
+      )}
 
-      <div className='flex flex-col gap-2'>
-        <label htmlFor='pw-again' className='text-label text-fg-muted'>
-          again
-        </label>
-        <Input
-          id='pw-again'
-          type='password'
-          autoComplete='new-password'
-          variant={mismatch ? 'warn' : 'default'}
-          value={again}
-          onChange={e => setAgain(e.target.value)}
-          className='h-[54px] px-4 text-[15px]'
-        />
-        <span
-          className={cn('h-[18px] text-[11px]', match ? 'text-green' : 'text-warning')}
-          aria-live='polite'
-        >
-          {match ? 'they match' : mismatch ? "these don't match yet" : ''}
-        </span>
-      </div>
-
-      <Button type='submit' disabled={!match} loading={loading} className='h-14 w-full text-[15px]'>
+      <Button
+        type='submit'
+        disabled={!canSubmit}
+        loading={loading}
+        className='h-14 w-full text-[15px]'
+      >
         continue
       </Button>
       <span className={cn('text-label', error ? 'text-warning' : 'text-fg-dim')}>
-        {error ?? 'forgot it later? your recovery phrase restores the wallet'}
+        {error ??
+          (hasPassword
+            ? 'this wallet will live under the same zafu password'
+            : 'forgot it later? your recovery phrase restores the wallet')}
       </span>
     </form>
   );
