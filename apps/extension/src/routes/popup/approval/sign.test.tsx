@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,7 +21,10 @@ vi.mock('../../../state', () => ({
       keyRing: { getMnemonic: vi.fn(), checkPassword: vi.fn() },
     }),
 }));
-vi.mock('../../../state/keyring', () => ({ selectEffectiveKeyInfo: () => undefined }));
+vi.mock('../../../state/keyring', () => ({
+  selectEffectiveKeyInfo: () => undefined,
+  selectGetMnemonic: (s: { keyRing: { getMnemonic: unknown } }) => s.keyRing.getMnemonic,
+}));
 
 import { SignApproval } from './sign';
 
@@ -35,12 +39,17 @@ const render = async (challengeHex: string) => {
   const el = document.createElement('div');
   document.body.append(el);
   root = createRoot(el);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root!.render(
       createElement(
-        MemoryRouter,
-        { initialEntries: ['/approval/sign'] },
-        createElement(SignApproval),
+        QueryClientProvider,
+        { client },
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/approval/sign'] },
+          createElement(SignApproval),
+        ),
       ),
     );
   });
