@@ -35,7 +35,8 @@ interface Discovery {
 /** read-modify-write, so the toggle and the relay row never overwrite each other's half */
 export const saveDiscovery = async (patch: Partial<Discovery>): Promise<void> => {
   const v = await localExtStorage.get('zidDiscovery');
-  const next: Discovery = {
+  const next = {
+    ...v,
     enabled: discoveryOn(v),
     relayEndpoint: v?.relayEndpoint ?? '',
     relayToken: v?.relayToken ?? '',

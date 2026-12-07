@@ -27,7 +27,7 @@ import { sessionExtStorage } from '@repo/storage-chrome/session';
 import { isValidExternalSender } from '../../senders/external';
 import { isValidInternalSender } from '../../senders/internal';
 import { readEncryptedWithMigration } from '../../state/encrypted-storage';
-import type { Contact } from '../../state/contacts';
+import { normalizeSite, type Contact } from '../../state/contacts';
 import { pairId } from '../../people/protocol';
 import { PopupPath } from '../../routes/popup/paths';
 import {
@@ -71,12 +71,25 @@ export const shortName = (n: unknown): string =>
         .slice(0, 32)
     : '';
 
-/** connected friends this site introduced: their pair room exists */
-export const friendsOf = (contacts: Contact[], origin: string, rooms: Set<string>) =>
-  contacts
-    .filter(c => c.introduced?.origin === origin && rooms.has(pairId(c.id)))
-    // the name the app gave, never the person's own label for the contact
-    .map(c => ({ handle: c.introduced!.handle, name: c.introduced!.name ?? '', id: c.id }));
+/** connected friends this site introduced (directly or kept after merging): their pair room exists */
+export const friendsOf = (contacts: Contact[], origin: string, rooms: Set<string>) => {
+  const host = normalizeSite(origin);
+  return contacts.flatMap(c => {
+    if (!rooms.has(pairId(c.id))) {
+      return [];
+    }
+    if (c.introduced?.origin === origin) {
+      // the name the app gave, never the person's own label for the contact
+      return [{ handle: c.introduced.handle, name: c.introduced.name ?? '', id: c.id }];
+    }
+    const linked = c.sites?.find(
+      s => normalizeSite(s.site) === host && s.handle && HEX32.test(s.handle.toLowerCase()),
+    );
+    return linked
+      ? [{ handle: linked.handle!.toLowerCase(), name: linked.name ?? '', id: c.id }]
+      : [];
+  });
+};
 
 // one ask per minute budget per site, like discovery's
 const WINDOW_MS = 60_000;

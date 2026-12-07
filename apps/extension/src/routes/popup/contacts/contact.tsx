@@ -1,8 +1,7 @@
 /**
- * one contact (Contact.dc.html): their seal and name, message and pay, one
- * row per address (a sheet to copy, send or remove it), rename, and their
- * seal to compare when you meet. A penumbra-only wallet gets no zcash
- * actions: every action goes through the address row's own send gate.
+ * one contact (Contact.dc.html): their seal and name, pin, message and pay,
+ * addresses, cross-site identities and handles, groups, notes, per-contact
+ * discovery controls, seal verification, and merge.
  */
 
 import { Clipped } from '@repo/ui/components/ui/clipped';
@@ -15,19 +14,23 @@ import { Row, RowGroup } from '@repo/ui/components/ui/row';
 import { Sheet } from '@repo/ui/components/ui/sheet';
 import { StatusSlot } from '@repo/ui/components/ui/status-slot';
 import { ZidSeal } from '@repo/ui/components/ui/zid-seal';
+import { cn } from '@repo/ui/lib/utils';
 import { useStore } from '../../../state';
-import type { Contact, ContactAddress } from '../../../state/contacts';
-import { selectEffectiveKeyInfo } from '../../../state/keyring';
-import { keyInfoSupportsNetwork } from '../../../state/keyring/vault-ops';
+import {
+  allContactsSelector,
+  isMutual,
+  normalizeSite,
+  type Contact,
+  type ContactAddress,
+} from '../../../state/contacts';
 import { useShareCard } from '../../../hooks/use-share-card';
 import { ScreenHeader } from '../../../components/screen-header';
-import { PopupPath, sealPath, threadPath } from '../paths';
+import { PopupPath, contactPath, sealPath, threadPath } from '../paths';
 import { shortAddress } from '../inbox/threads';
 import { contactStatus } from '.';
 import {
   addressLabel,
   effectiveNetwork,
-  isPayable,
   isRealAddress,
   type AddressChain,
 } from '../../../addresses/kind';
@@ -35,34 +38,41 @@ import { ChainRow, useAddressDraft } from './chain-row';
 import { uncheckedLine } from './seal';
 import { peopleCall, useMyRooms } from '../../../people/client';
 import { pairId } from '../../../people/protocol';
+import { identityLabel, useIdentity } from '../identity/use-identity';
+import { useSites } from '../identity/site-list';
+import { contactSites, type LinkedSite } from './organize';
+import { useSendTo } from './use-send-to';
+import {
+  AddSiteSheet,
+  GroupsSheet,
+  MergeContactSheet,
+  PerSiteDiscoverySheet,
+  SiteDetailSheet,
+} from './contact-sheets';
 
 type Open =
   | { kind: 'address'; address: ContactAddress }
-  | { kind: 'add' | 'rename' | 'seal' | 'remove' };
-
-/** send to one of a contact's addresses, on that address's network - when this wallet can */
-const useSendTo = () => {
-  const navigate = useNavigate();
-  const keyInfo = useStore(selectEffectiveKeyInfo);
-  return (addr: ContactAddress | undefined): (() => void) | undefined => {
-    // the chain the address is really on, never only the stored network: an
-    // older zafu filed other chains' addresses under zcash
-    const network = addr && effectiveNetwork(addr);
-    if (!addr || !isPayable(network)) {
-      return undefined;
-    }
-    if (!keyInfo || !keyInfoSupportsNetwork(keyInfo, network)) {
-      return undefined;
-    }
-    return () => navigate(PopupPath.SEND, { state: { prefillRecipient: addr.address, network } });
-  };
-};
+  | { kind: 'site-detail'; entry: LinkedSite }
+  | {
+      kind:
+        | 'add'
+        | 'rename'
+        | 'notes'
+        | 'website'
+        | 'groups'
+        | 'add-site'
+        | 'per-site-discovery'
+        | 'merge'
+        | 'seal'
+        | 'remove';
+    };
 
 const TextSheet = ({
   title,
   placeholder,
   initial = '',
   action,
+  allowEmpty = false,
   open,
   onClose,
   onSave,
@@ -71,6 +81,7 @@ const TextSheet = ({
   placeholder: string;
   initial?: string;
   action: string;
+  allowEmpty?: boolean;
   open: boolean;
   onClose: () => void;
   /** resolves a refusal to show in place, or nothing when saved */
@@ -98,7 +109,7 @@ const TextSheet = ({
           autoFocus
         />
         {refusal && <span className='text-[11px] text-warn'>{refusal}</span>}
-        <Button type='submit' disabled={!value.trim()}>
+        <Button type='submit' disabled={!allowEmpty && !value.trim()}>
           {action}
         </Button>
       </form>
@@ -151,25 +162,68 @@ const ContactView = ({ contact }: { contact: Contact }) => {
   const navigate = useNavigate();
   const sendTo = useSendTo();
   const shareCard = useShareCard();
-  const { updateContact, addAddress, removeAddress, removeContact } = useStore(s => s.contacts);
+  const allContacts = useStore(allContactsSelector);
+  const { updateContact, toggleFavorite, addAddress, removeAddress, removeContact, mergeContacts } =
+    useStore(s => s.contacts);
+  const { walletId, pins } = useIdentity();
+  const { sites: connectedSites } = useSites();
   const [open, setOpen] = useState<Open>();
   const [shareFailed, setShareFailed] = useState(false);
   const close = () => setOpen(undefined);
   const status = contactStatus(contact);
-  // the first address this wallet can act on
   const usable = contact.addresses.filter(isRealAddress).find(a => sendTo(a));
   const pay = sendTo(usable);
   const hasZcash = contact.addresses.some(a => effectiveNetwork(a) === 'zcash');
+  const mutual = isMutual(contact, walletId);
+  const linkedSites = contactSites(contact);
+  const others = allContacts.filter(c => c.id !== contact.id);
+  const discoverySites = connectedSites.filter(s => s.pref.findFriends === true);
+  const blockedSites = new Set((contact.discoveryBlockedSites ?? []).map(normalizeSite));
+  const allowedSiteCount = discoverySites.filter(
+    s => !blockedSites.has(normalizeSite(s.origin)),
+  ).length;
 
   return (
     <div className='flex flex-col gap-4 px-4 py-[18px]'>
-      <div className='flex items-center gap-4'>
+      <div className='flex items-start gap-4'>
         <ZidSeal hex={contact.zid} size={66} />
-        <span className='flex min-w-0 flex-col gap-1'>
-          <Clipped className='font-display text-[22px] text-fg-high'>{contact.name}</Clipped>
+        <span className='flex min-w-0 grow flex-col gap-1'>
+          <div className='flex items-center gap-2'>
+            <Clipped className='font-display text-[22px] text-fg-high'>{contact.name}</Clipped>
+            <button
+              type='button'
+              aria-label={contact.favorite ? `unpin ${contact.name}` : `pin ${contact.name}`}
+              onClick={() => void toggleFavorite(contact.id)}
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center border border-border-soft bg-elev-1 transition-colors hover:bg-elev-2',
+                contact.favorite ? 'text-zigner-gold' : 'text-fg-dim hover:text-fg-high',
+              )}
+            >
+              <span className='i-lucide-star size-3.5' aria-hidden='true' />
+            </button>
+          </div>
           <span className={`text-[11px] ${status.warn ? 'text-warn' : 'text-fg-muted'}`}>
             {status.line}
           </span>
+          {(contact.rel || !!contact.groups?.length) && (
+            <div className='mt-0.5 flex flex-wrap gap-1'>
+              {contact.rel && (
+                <span className='border border-border-soft bg-elev-1 px-1.5 py-0.5 text-[10px] text-fg-muted'>
+                  id: {identityLabel(contact.rel.gen, pins)}
+                </span>
+              )}
+              {(contact.groups ?? []).map(g => (
+                <button
+                  key={g}
+                  type='button'
+                  onClick={() => setOpen({ kind: 'groups' })}
+                  className='border border-border-soft bg-elev-1 px-1.5 py-0.5 text-[10px] text-fg hover:bg-elev-2'
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          )}
         </span>
       </div>
 
@@ -230,6 +284,101 @@ const ContactView = ({ contact }: { contact: Contact }) => {
         </RowGroup>
       )}
 
+      <div className='flex flex-col gap-1.5'>
+        <span className='text-xs tracking-[0.04em] text-fg-muted'>sites and identities</span>
+        <RowGroup>
+          {contact.rel && (
+            <Row
+              type='value'
+              label='your identity'
+              value={identityLabel(contact.rel.gen, pins)}
+              onPress={() => navigate(PopupPath.IDENTITY)}
+            />
+          )}
+          {linkedSites.map(s => (
+            <Row
+              key={`${s.site}:${s.handle ?? ''}`}
+              type='value'
+              label={s.site}
+              description={s.introduced ? 'introduced here' : undefined}
+              value={s.name ?? (s.handle ? shortAddress(s.handle) : 'linked')}
+              onPress={() => setOpen({ kind: 'site-detail', entry: s })}
+            />
+          ))}
+          {contact.zcashme && (
+            <Row
+              type='value'
+              label='zcash.me'
+              value={contact.zcashme}
+              onPress={() => setOpen({ kind: 'website' })}
+            />
+          )}
+          <Row
+            type='value'
+            label='website'
+            value={contact.website ? normalizeSite(contact.website) : 'none'}
+            onPress={() => setOpen({ kind: 'website' })}
+          />
+          <Row
+            type='screen'
+            label='add a site or handle'
+            onPress={() => setOpen({ kind: 'add-site' })}
+          />
+        </RowGroup>
+      </div>
+
+      <div className='flex flex-col gap-1.5'>
+        <span className='text-xs tracking-[0.04em] text-fg-muted'>organization</span>
+        <RowGroup>
+          <Row
+            type='toggle'
+            label='pinned'
+            description='keeps them at the top of contacts'
+            checked={!!contact.favorite}
+            onChange={() => void toggleFavorite(contact.id)}
+          />
+          <Row
+            type='value'
+            label='groups'
+            value={contact.groups?.length ? contact.groups.join(', ') : 'none'}
+            onPress={() => setOpen({ kind: 'groups' })}
+          />
+          <Row
+            type='value'
+            label='notes'
+            value={
+              contact.notes
+                ? contact.notes.length > 22
+                  ? `${contact.notes.slice(0, 22)}…`
+                  : contact.notes
+                : 'none'
+            }
+            onPress={() => setOpen({ kind: 'notes' })}
+          />
+          {mutual && (
+            <Row
+              type='toggle'
+              label='can find you on sites'
+              description='only on sites where you allow friend discovery'
+              checked={!contact.discoveryHidden}
+              onChange={on => void updateContact(contact.id, { discoveryHidden: !on })}
+            />
+          )}
+          {mutual && !contact.discoveryHidden && discoverySites.length > 0 && (
+            <Row
+              type='value'
+              label='discovery per site'
+              value={
+                allowedSiteCount === discoverySites.length
+                  ? `all ${discoverySites.length}`
+                  : `${allowedSiteCount} of ${discoverySites.length}`
+              }
+              onPress={() => setOpen({ kind: 'per-site-discovery' })}
+            />
+          )}
+        </RowGroup>
+      </div>
+
       <RowGroup>
         <Row type='screen' label='rename' onPress={() => setOpen({ kind: 'rename' })} />
         {contact.zid && (
@@ -256,6 +405,13 @@ const ContactView = ({ contact }: { contact: Contact }) => {
             type='screen'
             label='send them your card'
             onPress={() => void shareCard(contact).then(ok => setShareFailed(!ok))}
+          />
+        )}
+        {others.length > 0 && (
+          <Row
+            type='screen'
+            label='merge with another contact'
+            onPress={() => setOpen({ kind: 'merge' })}
           />
         )}
       </RowGroup>
@@ -313,6 +469,79 @@ const ContactView = ({ contact }: { contact: Contact }) => {
         open={open?.kind === 'rename'}
         onClose={close}
         onSave={name => updateContact(contact.id, { name })}
+      />
+      <TextSheet
+        key={`notes-${open?.kind === 'notes'}`}
+        title='notes'
+        placeholder='private note about them'
+        initial={contact.notes ?? ''}
+        action='save'
+        allowEmpty
+        open={open?.kind === 'notes'}
+        onClose={close}
+        onSave={notes => updateContact(contact.id, { notes })}
+      />
+      <TextSheet
+        key={`website-${open?.kind === 'website'}`}
+        title='website'
+        placeholder='example.com'
+        initial={contact.website ?? ''}
+        action='save'
+        allowEmpty
+        open={open?.kind === 'website'}
+        onClose={close}
+        onSave={website => updateContact(contact.id, { website })}
+      />
+      <GroupsSheet
+        key={`groups-${open?.kind === 'groups'}`}
+        open={open?.kind === 'groups'}
+        onClose={close}
+        contact={contact}
+        allContacts={allContacts}
+        onSave={groups => updateContact(contact.id, { groups })}
+      />
+      <AddSiteSheet
+        key={`add-site-${open?.kind === 'add-site'}`}
+        open={open?.kind === 'add-site'}
+        onClose={close}
+        connectedSites={connectedSites}
+        onSave={entry => updateContact(contact.id, { sites: [...(contact.sites ?? []), entry] })}
+      />
+      <SiteDetailSheet
+        entry={open?.kind === 'site-detail' ? open.entry : undefined}
+        onClose={close}
+        onRemove={entry =>
+          updateContact(contact.id, {
+            sites: (contact.sites ?? []).filter(
+              s =>
+                !(
+                  normalizeSite(s.site) === entry.site &&
+                  (s.handle ?? '').toLowerCase() === (entry.handle ?? '').toLowerCase()
+                ),
+            ),
+          })
+        }
+      />
+      <PerSiteDiscoverySheet
+        open={open?.kind === 'per-site-discovery'}
+        onClose={close}
+        contact={contact}
+        enabledSites={discoverySites}
+        onSave={discoveryBlockedSites => updateContact(contact.id, { discoveryBlockedSites })}
+      />
+      <MergeContactSheet
+        key={`merge-${open?.kind === 'merge'}`}
+        open={open?.kind === 'merge'}
+        onClose={close}
+        contact={contact}
+        others={others}
+        walletId={walletId}
+        onMerge={async (keepId, dropId) => {
+          await mergeContacts(keepId, dropId);
+          if (keepId !== contact.id) {
+            navigate(contactPath(keepId), { replace: true });
+          }
+        }}
       />
       <Sheet open={open?.kind === 'seal'} onOpenChange={o => !o && close()} title='their seal'>
         <div className='flex flex-col items-center gap-3 py-2'>

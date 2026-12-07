@@ -348,6 +348,8 @@ export interface ZafuDiscoverContactsRequest {
 export interface ZafuDiscoveredContact {
   /** opaque, app-scoped handle - never the raw pubkey. */
   handle: string;
+  /** when this site already introduced this contact, their site-scoped handle here */
+  siteHandle?: Hex;
   /** ephemeral session pubkey to connect to for this epoch. */
   sessionPubHex: Hex;
   /** capability bits. */

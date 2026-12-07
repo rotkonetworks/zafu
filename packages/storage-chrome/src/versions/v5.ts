@@ -290,6 +290,10 @@ type LOCAL = {
       identity: string;
       /** "friends can find you here" for this site; absent = off */
       findFriends?: boolean;
+      /** optional per-site gradual online visibility override */
+      visibility?: 'off' | 'pinned' | 'groups' | 'friends';
+      /** group tags allowed when visibility === 'groups' */
+      visibilityGroups?: string[];
     }
   >;
 
@@ -305,6 +309,10 @@ type LOCAL = {
     /** empty means DEFAULT_CONTACT_DISCOVERY_RELAY (config/contact-discovery-relay) */
     relayEndpoint: string;
     relayToken?: string;
+    /** wallet-wide gradual online visibility: off (invisible), pinned, groups, or friends */
+    visibility?: 'off' | 'pinned' | 'groups' | 'friends';
+    /** group tags allowed when visibility === 'groups' */
+    visibilityGroups?: string[];
   };
 
   zidSiteLabels?: Record<string, string>;

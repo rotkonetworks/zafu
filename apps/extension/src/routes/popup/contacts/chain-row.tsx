@@ -25,8 +25,8 @@ const CHAINS: readonly AddressChain[] = [
   'cosmos',
 ];
 
-export const useAddressDraft = () => {
-  const [address, setAddress] = useState('');
+export const useAddressDraft = (initial = '') => {
+  const [address, setAddress] = useState(initial);
   const [picked, setPicked] = useState<AddressChain>();
   const s = address.trim();
   return {

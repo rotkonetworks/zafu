@@ -41,8 +41,39 @@ import {
 import type { ZafuDiscoveredContact } from '@zafu/protocol';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
-import { deriveRelationshipKeys, discoverySecret, xidOf } from './identity';
-import { isMutual, type Contact } from './contacts';
+import { deriveRelationshipKeys, discoverySecret, xidOf, type OnlineVisibility } from './identity';
+import { isMutual, normalizeSite, type Contact } from './contacts';
+
+/** gradual online visibility policy: who may see you online (and whom you see) */
+export interface PresencePolicy {
+  visibility: OnlineVisibility;
+  /** contact groups allowed when visibility === 'groups' */
+  groups?: readonly string[];
+}
+
+/**
+ * Resolve effective online visibility for one site from global + per-site policy.
+ * Global `off` (invisible) always wins immediately across every site.
+ */
+export const resolvePresencePolicy = (
+  global?: Partial<PresencePolicy>,
+  site?: Partial<PresencePolicy>,
+): PresencePolicy => {
+  if (global?.visibility === 'off') {
+    return { visibility: 'off' };
+  }
+  if (site?.visibility) {
+    return {
+      visibility: site.visibility,
+      ...(site.visibility === 'groups' && site.groups?.length ? { groups: site.groups } : {}),
+    };
+  }
+  const visibility = global?.visibility ?? 'friends';
+  return {
+    visibility,
+    ...(visibility === 'groups' && global?.groups?.length ? { groups: global.groups } : {}),
+  };
+};
 
 /**
  * Capability/status bits advertised in this wallet's presence record. No bits
@@ -164,18 +195,55 @@ export const deriveContactRootSecrets = (
   return out;
 };
 
+/** whether this contact participates in private discovery on `appScope` under `policy` */
+export const isDiscoverableOn = (
+  contact: Pick<Contact, 'discoveryHidden' | 'discoveryBlockedSites' | 'favorite' | 'groups'>,
+  appScope: string,
+  policy?: PresencePolicy,
+): boolean => {
+  if (policy?.visibility === 'off') {
+    return false;
+  }
+  if (contact.discoveryHidden) {
+    return false;
+  }
+  const blocked = contact.discoveryBlockedSites;
+  if (blocked?.length) {
+    const host = normalizeSite(appScope);
+    if (blocked.some(s => s === appScope || normalizeSite(s) === host)) {
+      return false;
+    }
+  }
+  if (policy?.visibility === 'pinned') {
+    return !!contact.favorite;
+  }
+  if (policy?.visibility === 'groups') {
+    const allowed = new Set((policy.groups ?? []).map(g => g.trim().toLowerCase()).filter(Boolean));
+    if (!allowed.size) {
+      return false;
+    }
+    return !!contact.groups?.some(g => allowed.has(g.trim().toLowerCase()));
+  }
+  return true;
+};
+
 /**
  * Map wallet contacts to the SDK's discovery peers for one app scope. `id` is
  * the app-scoped handle (the only thing the app ever sees), `friendPubHex` the
  * KA key they gave you, `myPubHex` the one you gave them, and `rootSecret` the
- * cached pairwise secret.
+ * cached pairwise secret. Contacts opted out globally, by visibility tier, or
+ * for this site are skipped.
  */
 export const buildDiscoveryPeers = (
   contacts: readonly Contact[],
   appScope: string,
   secrets: ReadonlyMap<string, DiscoveryPeerKeys>,
+  policy?: PresencePolicy,
 ): DiscoveryPeer[] =>
   contacts.flatMap(contact => {
+    if (!isDiscoverableOn(contact, appScope, policy)) {
+      return [];
+    }
     const k = secrets.get(contact.id);
     return k
       ? [
@@ -199,10 +267,27 @@ export const createContactRelay = (transport: RelayTransport, appScope: string):
     blobBytes: PRESENCE_BLOB_BYTES,
   });
 
+const HEX32 = /^[0-9a-f]{64}$/;
+
+/** the site-scoped handle `appScope` ALREADY knows this contact by, if any */
+const siteHandleForScope = (contact: Contact, appScope: string): string | undefined => {
+  if (
+    contact.introduced?.origin === appScope &&
+    HEX32.test(contact.introduced.handle.toLowerCase())
+  ) {
+    return contact.introduced.handle.toLowerCase();
+  }
+  const host = normalizeSite(appScope);
+  const linked = contact.sites?.find(
+    s => normalizeSite(s.site) === host && s.handle && HEX32.test(s.handle.toLowerCase()),
+  );
+  return linked?.handle?.toLowerCase();
+};
+
 /**
  * Discover which of the wallet's contacts are present in `appScope` this epoch.
  * Returns the app-facing intersection only - see the module header's privacy
- * invariants. Never includes an absent contact or a raw pubkey.
+ * invariants. Never includes an absent contact or a raw card pubkey.
  */
 export const discoverForScope = async (args: {
   appScope: string;
@@ -210,16 +295,36 @@ export const discoverForScope = async (args: {
   mnemonic: string;
   walletId: string;
   transport: RelayTransport;
+  policy?: PresencePolicy;
 }): Promise<ZafuDiscoveredContact[]> => {
+  if (args.policy?.visibility === 'off') {
+    return [];
+  }
   const secrets = deriveContactRootSecrets(args.contacts, args.mnemonic, args.walletId);
-  const peers = buildDiscoveryPeers(args.contacts, args.appScope, secrets);
+  const peers = buildDiscoveryPeers(args.contacts, args.appScope, secrets, args.policy);
+  const siteHandles = new Map<string, string>();
+  for (const contact of args.contacts) {
+    const k = secrets.get(contact.id);
+    const sh = k ? siteHandleForScope(contact, args.appScope) : undefined;
+    if (k && sh) {
+      siteHandles.set(computeContactHandle(k.secret, args.appScope), sh);
+    }
+  }
   // every peer carries the key you gave that person: there is no wallet-wide one
   const service = createPresenceService(
     createContactRelay(args.transport, args.appScope),
     args.appScope,
   );
   const present = await discoverPresentContacts(service, peers);
-  return present.map(p => ({ handle: p.id, sessionPubHex: p.sessionPubHex, caps: p.caps }));
+  return present.map(p => {
+    const siteHandle = siteHandles.get(p.id);
+    return {
+      handle: p.id,
+      ...(siteHandle ? { siteHandle } : {}),
+      sessionPubHex: p.sessionPubHex,
+      caps: p.caps,
+    };
+  });
 };
 
 /** the ephemeral session pubkey this wallet advertises for `(appScope, epoch)`,
