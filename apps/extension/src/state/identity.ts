@@ -176,6 +176,9 @@ export interface ZidIdentity {
   label: string;
 }
 
+/** gradual online-presence visibility tier for private contact discovery */
+export type OnlineVisibility = 'off' | 'pinned' | 'groups' | 'friends';
+
 /** per-origin identity preference */
 export interface ZidSitePreference {
   /** 'cross-site' = same key across origins (dangerous). 'site' = origin-specific (default). */
@@ -190,6 +193,10 @@ export interface ZidSitePreference {
    * site, on its sheet or by accepting the site's own request.
    */
   findFriends?: boolean;
+  /** optional per-site online visibility override (defaults to wallet-wide setting) */
+  visibility?: OnlineVisibility;
+  /** group tags allowed on this site when visibility === 'groups' */
+  visibilityGroups?: string[];
 }
 
 /** format a public key as a zid address */
@@ -281,8 +288,15 @@ const deriveSeedForSiteXWing = (identity: Uint8Array, origin: string, rotation =
 };
 
 /** derive a site-scoped X25519 seed: an app may introduce two people by these keys */
-const deriveSeedForSiteKa = (identity: Uint8Array, origin: string): Uint8Array =>
-  deriveSeed(identity, enc.encode('ka-site\0' + origin));
+const deriveSeedForSiteKa = (identity: Uint8Array, origin: string, rotation = 0): Uint8Array =>
+  deriveSeed(
+    identity,
+    enc.encode(rotation > 0 ? `ka-site\0${origin}\0${rotation}` : `ka-site\0${origin}`),
+  );
+
+/** derive a cross-site X25519 seed for introductions on opted-in cross-site origins */
+const deriveSeedCrossSiteKa = (identity: Uint8Array): Uint8Array =>
+  deriveSeed(identity, enc.encode('ka-cross-site'));
 
 /** derive ring VRF seed for anonymous pro membership (never rotates). */
 const deriveSeedForRingVrf = (identity: Uint8Array): Uint8Array =>
@@ -759,6 +773,49 @@ export const resolveZid = (
 };
 
 /**
+ * resolve the ed25519 keypair for an origin based on its preference (`site` vs `cross-site`
+ * and `rotation`). Shared by zafu_sign, zafu_zid_pubkey, and zafu_decrypt so every API
+ * presents and decrypts with the exact same key. Caller MUST zeroize `privateKey`.
+ */
+export const resolveZidKeypair = (
+  mnemonic: string,
+  origin: string,
+  pref?: ZidSitePreference,
+  zidIndex = 0,
+): { privateKey: Uint8Array; publicKey: Uint8Array } =>
+  withIdentity(mnemonic, rotatedIdentity(pref?.identity ?? DEFAULT_IDENTITY, zidIndex), identity =>
+    keypairFromSeed(
+      pref?.mode === 'cross-site'
+        ? deriveSeedCrossSite(identity)
+        : deriveSeedForSite(identity, origin, pref?.rotation ?? 0),
+    ),
+  );
+
+/**
+ * resolve the X25519 key-agreement key for `zafu_connect` introductions on an origin,
+ * matching its `site` vs `cross-site` and `rotation` preference. Caller MUST zeroize `seed`.
+ */
+export const resolveZidKa = (
+  mnemonic: string,
+  origin: string,
+  pref?: ZidSitePreference,
+  zidIndex = 0,
+): { seed: Uint8Array; publicKey: string } =>
+  withIdentity(
+    mnemonic,
+    rotatedIdentity(pref?.identity ?? DEFAULT_IDENTITY, zidIndex),
+    identity => {
+      const full =
+        pref?.mode === 'cross-site'
+          ? deriveSeedCrossSiteKa(identity)
+          : deriveSeedForSiteKa(identity, origin, pref?.rotation ?? 0);
+      const seed = full.slice(0, 32);
+      full.fill(0);
+      return { seed, publicKey: bytesToHex(x25519.getPublicKey(seed)) };
+    },
+  );
+
+/**
  * sign a challenge with the appropriate zid for an origin.
  */
 export const signZid = (
@@ -768,22 +825,9 @@ export const signZid = (
   pref?: ZidSitePreference,
   zidIndex = 0,
 ): { signature: string; publicKey: string } => {
-  const identityName = rotatedIdentity(pref?.identity ?? DEFAULT_IDENTITY, zidIndex);
-  const root = deriveRoot(mnemonic);
-  const identity = deriveIdentity(root, identityName);
-  root.fill(0);
-
-  const seed =
-    pref?.mode === 'cross-site'
-      ? deriveSeedCrossSite(identity)
-      : deriveSeedForSite(identity, origin, pref?.rotation ?? 0);
-  identity.fill(0);
-
-  const { privateKey, publicKey } = keypairFromSeed(seed);
+  const { privateKey, publicKey } = resolveZidKeypair(mnemonic, origin, pref, zidIndex);
   const signature = ed25519.sign(challenge, privateKey);
-
   privateKey.fill(0);
-
   return {
     signature: bytesToHex(signature),
     publicKey: bytesToHex(publicKey),

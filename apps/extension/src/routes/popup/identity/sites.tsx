@@ -13,7 +13,15 @@ import { ZidSeal } from '@repo/ui/components/ui/zid-seal';
 import { denyCapability, grantCapability, revokeOrigin } from '@repo/storage-chrome/origin';
 import { CAPABILITY_META, hasCapability, type Capability } from '@repo/storage-chrome/capabilities';
 import { revokeOrigin as endSessions } from '../../../senders/revoke';
-import { discoveryEnabled, setSiteFindsFriends } from '../../../state/find-friends';
+import {
+  discoveryEnabled,
+  getOnlineVisibility,
+  setSiteFindsFriends,
+  setSiteVisibility,
+  setSiteZidMode,
+} from '../../../state/find-friends';
+import type { PresencePolicy } from '../../../state/contact-discovery';
+import { OnlineStatusSheet, visibilityLabel } from '../contacts/online-status-sheet';
 import { SettingsScreen } from '../settings/settings-screen';
 import { PopupPath } from '../paths';
 import { hostOf, knownLine, setSitePref, shortDay, useSites, type SiteIdentity } from './site-list';
@@ -43,10 +51,21 @@ const SiteSheet = ({
   const [fresh, setFresh] = useState(false);
   const [perms, setPerms] = useState(false);
   const [find, setFind] = useState(false);
+  const [crossSite, setCrossSite] = useState(site.pref.mode === 'cross-site');
+  const [visOpen, setVisOpen] = useState(false);
+  const [globalPolicy, setGlobalPolicy] = useState<PresencePolicy>({ visibility: 'friends' });
   useEffect(() => {
+    setCrossSite(site.pref.mode === 'cross-site');
     void discoveryEnabled().then(on => setFind(on && site.pref.findFriends === true));
+    void getOnlineVisibility().then(setGlobalPolicy);
   }, [site]);
   const host = hostOf(site.origin);
+  const sitePolicy: PresencePolicy = site.pref.visibility
+    ? {
+        visibility: site.pref.visibility,
+        ...(site.pref.visibilityGroups?.length ? { groups: site.pref.visibilityGroups } : {}),
+      }
+    : globalPolicy;
 
   return (
     <Sheet open onOpenChange={o => !o && onDone()} title={perms ? `${host} may` : host}>
@@ -94,13 +113,53 @@ const SiteSheet = ({
           <RowGroup>
             <Row
               type='toggle'
+              label='cross-site identity'
+              description={
+                crossSite
+                  ? 'shared with other cross-site apps in this identity'
+                  : 'this site gets its own unlinkable key'
+              }
+              checked={crossSite}
+              onChange={on => {
+                setCrossSite(on);
+                setFresh(false);
+                void setSiteZidMode(site.origin, on ? 'cross-site' : 'site').then(onChanged);
+              }}
+            />
+            <Row
+              type='toggle'
               label='friends can find you here'
               description='you see them only if they can see you'
               checked={find}
               onChange={on => void setSiteFindsFriends(site.origin, on).then(() => setFind(on))}
             />
+            {find && (
+              <Row
+                type='value'
+                label='who sees you here'
+                value={site.pref.visibility ? visibilityLabel(sitePolicy) : 'default'}
+                onPress={() => setVisOpen(true)}
+              />
+            )}
             {site.perms && <Row type='screen' label='permissions' onPress={() => setPerms(true)} />}
           </RowGroup>
+          <OnlineStatusSheet
+            key={`vis-${visOpen}`}
+            open={visOpen}
+            onClose={() => setVisOpen(false)}
+            title={`who sees you on ${host}`}
+            scope={site.origin}
+            policy={sitePolicy}
+            hasOverride={!!site.pref.visibility}
+            onSave={async (visibility, groups) => {
+              await setSiteVisibility(site.origin, visibility, groups);
+              onChanged();
+            }}
+            onReset={async () => {
+              await setSiteVisibility(site.origin, undefined);
+              onChanged();
+            }}
+          />
           <Button
             variant='danger'
             onClick={() => {

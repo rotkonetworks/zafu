@@ -311,4 +311,49 @@ describe('a v2 person, sealed at rest and in the backup', () => {
       sealChecked: 1,
     });
   });
+
+  test('groups, cross-site identities, discovery opt-outs, and merged contacts survive backup', async () => {
+    const { contacts } = useStore.getState();
+    const a = await contacts.addContact({
+      name: 'alice',
+      groups: ['poker', 'work'],
+      sites: [{ site: 'github.com', handle: '@alice', name: 'alice' }],
+      discoveryHidden: true,
+      discoveryBlockedSites: ['https://poker.rotko.net'],
+      addresses: [{ network: 'zcash', address: 'u1alice' }],
+    });
+    const b = await contacts.addContact({
+      name: 'alice extra',
+      favorite: true,
+      groups: ['family'],
+      sites: [{ site: 'poker.rotko.net', handle: 'pk1' }],
+      addresses: [{ network: 'ethereum', address: '0x123' }],
+    });
+    await useStore.getState().contacts.mergeContacts(a.id, b.id);
+    expect(useStore.getState().contacts.contacts).toHaveLength(1);
+
+    const backup = await useStore.getState().contacts.exportPersonalData('backup-pass');
+    await useStore.getState().contacts.clearAll();
+    await useStore.getState().contacts.importPersonalData(backup, 'backup-pass', 'merge');
+
+    const restored = (useStore.getState().contacts.contacts as Contact[])[0]!;
+    expect(restored.id).toBe(a.id);
+    expect(restored.favorite).toBe(true);
+    expect(restored.groups).toEqual(['poker', 'work', 'family']);
+    expect(restored.sites?.map(s => s.site)).toEqual(['github.com', 'poker.rotko.net']);
+    expect(restored.discoveryHidden).toBe(true);
+    expect(restored.discoveryBlockedSites).toEqual(['poker.rotko.net']);
+    expect(restored.addresses.map(x => x.address)).toEqual(['u1alice', '0x123']);
+
+    // v3 contacts-only export also keeps groups, sites, and discovery opt-outs
+    const v3 = await useStore.getState().contacts.exportContacts('backup-pass');
+    await useStore.getState().contacts.clearAll();
+    const count = await useStore.getState().contacts.importContacts(v3, 'backup-pass', 'replace');
+    expect(count).toBe(1);
+    const fromV3 = (useStore.getState().contacts.contacts as Contact[])[0]!;
+    expect(fromV3.groups).toEqual(['poker', 'work', 'family']);
+    expect(fromV3.sites?.map(s => s.site)).toEqual(['github.com', 'poker.rotko.net']);
+    expect(fromV3.discoveryHidden).toBe(true);
+    expect(fromV3.discoveryBlockedSites).toEqual(['poker.rotko.net']);
+  });
 });

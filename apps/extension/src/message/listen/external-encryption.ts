@@ -301,12 +301,14 @@ const handleDecrypt = async (
     }
 
     const mnemonic = await useStore.getState().keyRing.getMnemonic(keyInfo.id);
-    const { currentIdentityName } = await import('../../state/identity');
-    const identityName = await currentIdentityName();
+    const { DEFAULT_IDENTITY, deriveZidPqSeed, getZidIndex, resolveZidKeypair, rotatedIdentity } =
+      await import('../../state/identity');
+    const { getSiteZidPref } = await import('../../state/find-friends');
+    const [pref, zidIndex] = await Promise.all([getSiteZidPref(origin), getZidIndex()]);
+    const identityName = rotatedIdentity(pref?.identity ?? DEFAULT_IDENTITY, zidIndex);
 
     // hybrid: open the X-Wing sealed box with the site's post-quantum secret seed
     if (hybrid) {
-      const { deriveZidPqSeed } = await import('../../state/identity');
       // Use the rotation epoch the ciphertext was sealed at (P2). Absent =>
       // epoch 0, so legacy boxes (sealed before rotation existed) still open.
       const seed = deriveZidPqSeed(mnemonic, identityName, origin, msg.pq_epoch ?? 0);
@@ -318,12 +320,12 @@ const handleDecrypt = async (
       }
     }
 
-    // classical: derive user's ed25519 keypair for this origin
-    const { deriveZidKeypairForSite } = await import('../../state/identity');
-    const { privateKey: ed25519Priv, publicKey: ed25519Pub } = deriveZidKeypairForSite(
+    // classical: derive user's ed25519 keypair for this origin (honors cross-site and rotation)
+    const { privateKey: ed25519Priv, publicKey: ed25519Pub } = resolveZidKeypair(
       mnemonic,
-      identityName,
       origin,
+      pref,
+      zidIndex,
     );
 
     // convert our ed25519 private key to x25519
@@ -367,15 +369,17 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
     const mnemonic = await useStore.getState().keyRing.getMnemonic(keyInfo.id);
 
     const {
-      deriveZidForSite,
+      DEFAULT_IDENTITY,
       deriveZidPqPublicKey,
-      deriveZidKeypairForSite,
-      deriveZidKaForSite,
+      resolveZidKeypair,
+      resolveZidKa,
+      rotatedIdentity,
+      getZidIndex,
       ZID_PQ_SUITE,
-      currentIdentityName,
     } = await import('../../state/identity');
-    const identityName = await currentIdentityName();
-    const zid = deriveZidForSite(mnemonic, identityName, origin);
+    const { getSiteZidPref } = await import('../../state/find-friends');
+    const [pref, zidIndex] = await Promise.all([getSiteZidPref(origin), getZidIndex()]);
+    const identityName = rotatedIdentity(pref?.identity ?? DEFAULT_IDENTITY, zidIndex);
 
     // advertise the hybrid post-quantum sealed-box key too, so dapps can seal
     // messages that stay confidential against a future quantum attacker. Derive
@@ -385,11 +389,10 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
     const pq_pubkey = deriveZidPqPublicKey(mnemonic, identityName, origin, pq_epoch);
 
     // AUTHENTICATE the prekey (P1): sign (suite || origin || epoch || pq_pubkey)
-    // with the SAME site ed25519 identity that `pubkey` is, so a dapp can verify
-    // the pq_pubkey genuinely came from this ZID and REFUSE a substituted key
-    // rather than silently seal to an attacker's key. The signing key is the
-    // stable site identity (rotation 0, == `pubkey`); only the PQ prekey rotates.
-    const { privateKey } = deriveZidKeypairForSite(mnemonic, identityName, origin);
+    // with the SAME ed25519 identity that `pubkey` and `zafu_sign` present
+    // (honoring per-site rotation and cross-site mode).
+    const { privateKey, publicKey } = resolveZidKeypair(mnemonic, origin, pref, zidIndex);
+    const pubkeyHex = bytesToHex(publicKey);
     const pq_sig = bytesToHex(
       ed25519.sign(
         pqKeyAuthMessage(ZID_PQ_SUITE, origin, pq_epoch, hexToBytes(pq_pubkey)),
@@ -397,7 +400,7 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
       ),
     );
     // the key an app introduces two people by (zafu_connect), signed the same way
-    const ka = deriveZidKaForSite(mnemonic, identityName, origin);
+    const ka = resolveZidKa(mnemonic, origin, pref, zidIndex);
     ka.seed.fill(0);
     const ka_sig = bytesToHex(
       ed25519.sign(
@@ -408,7 +411,7 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
     privateKey.fill(0);
 
     return {
-      pubkey: zid.publicKey,
+      pubkey: pubkeyHex,
       pq_pubkey,
       pq_suite: ZID_PQ_SUITE,
       pq_sig,

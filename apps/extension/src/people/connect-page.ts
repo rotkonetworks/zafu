@@ -14,12 +14,8 @@ import { bytesToHex } from '@noble/hashes/utils';
 import type { ZafuConnectPeer } from '@zafu/protocol';
 import { useStore } from '../state';
 import { selectEffectiveKeyInfo, selectGetMnemonic } from '../state/keyring';
-import {
-  connectSecret,
-  currentIdentityName,
-  deriveZidForSite,
-  deriveZidKaForSite,
-} from '../state/identity';
+import { connectSecret, getZidIndex, resolveZid, resolveZidKa } from '../state/identity';
+import { getSiteZidPref } from '../state/find-friends';
 import {
   defaultPeopleRelay,
   PEOPLE_RELAY_KEY,
@@ -41,9 +37,9 @@ export const useStartConnect = () => {
       throw new Error("this wallet doesn't make cards · a phrase wallet does");
     }
     const mnemonic = await getMnemonic(keyInfo.id);
-    const id = await currentIdentityName();
-    const mine = deriveZidForSite(mnemonic, id, origin).publicKey;
-    const ka = deriveZidKaForSite(mnemonic, id, origin);
+    const [pref, zidIndex] = await Promise.all([getSiteZidPref(origin), getZidIndex()]);
+    const mine = resolveZid(mnemonic, origin, pref, zidIndex).publicKey;
+    const ka = resolveZidKa(mnemonic, origin, pref, zidIndex);
     const secret = bytesToHex(connectSecret(ka.seed, peer.ka, mine, peer.pubkey, origin));
     ka.seed.fill(0);
     const relay = defaultPeopleRelay(

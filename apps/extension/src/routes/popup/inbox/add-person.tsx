@@ -16,8 +16,10 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@repo/ui/components/ui/button';
 import { Input } from '@repo/ui/components/ui/input';
+import { Segmented, type SegmentedOption } from '@repo/ui/components/ui/segmented';
 import { cn } from '@repo/ui/lib/utils';
 import { useStore } from '../../../state';
+import { allContactsSelector, normalizeSite } from '../../../state/contacts';
 import { QrCode } from '../../../components/qr-code';
 import { ScreenHeader } from '../../../components/screen-header';
 import {
@@ -35,18 +37,31 @@ import { refreshEgress } from '../../../net/egress';
 import { setDestinationOptIn } from '../../../net/ledger';
 import { PEOPLE_RELAY } from '../../../config/people-relay';
 import { useNow } from '../../../hooks/use-now';
-import { hhmm } from '../../../utils/when';
+import { dayAt, hhmm } from '../../../utils/when';
 import { SealCompare } from '../contacts/seal-compare';
-import { toUri, toWebUri } from '../../../links/router';
+import { looksLikeLink, toUri, toWebUri } from '../../../links/router';
 import { ShareWays } from './share-ways';
-import { PopupPath, threadPath } from '../paths';
+import { WaitingCards } from './waiting-cards';
+import { ChainRow, useAddressDraft } from '../contacts/chain-row';
+import { allGroups, pendingInvitesOf } from '../contacts/organize';
+import { PopupPath, contactPath, threadPath } from '../paths';
 
 /** a card's two links: the zafu.pro one for anyone (and the QR, since a phone camera opens only https) */
-/** their link pasted here opens like a clicked one: whoever opens the other's first starts the chat */
-const TheirLink = () => {
+/** their link (or raw address) pasted here opens the card or jumps to saving the address */
+const TheirLink = ({ onAddress }: { onAddress: (addr: string) => void }) => {
   const navigate = useNavigate();
   const [uri, setUri] = useState('');
-  const open = () => uri.trim() && navigate(PopupPath.LINK, { state: { uri: uri.trim() } });
+  const open = () => {
+    const trimmed = uri.trim();
+    if (!trimmed) {
+      return;
+    }
+    if (looksLikeLink(trimmed)) {
+      navigate(PopupPath.LINK, { state: { uri: trimmed } });
+    } else {
+      onAddress(trimmed);
+    }
+  };
   return (
     <form
       className='flex flex-col gap-1.5'
@@ -56,12 +71,12 @@ const TheirLink = () => {
       }}
     >
       <label htmlFor='their-link' className='text-xs text-fg-muted'>
-        or paste their link
+        or paste their link or address
       </label>
       <div className='flex gap-1.5'>
         <Input
           id='their-link'
-          placeholder='zafu.pro/c#…'
+          placeholder='zafu.pro/c#… or address'
           value={uri}
           onChange={e => setUri(e.target.value)}
           className='grow font-mono text-xs'
@@ -77,6 +92,158 @@ const TheirLink = () => {
     </form>
   );
 };
+
+/** save someone by wallet address, with optional group tag and site */
+const SaveAddressPanel = ({ initialAddress = '' }: { initialAddress?: string }) => {
+  const navigate = useNavigate();
+  const contacts = useStore(allContactsSelector);
+  const { addContact, addAddress } = useStore(s => s.contacts);
+  const [name, setName] = useState('');
+  const [group, setGroup] = useState('');
+  const [site, setSite] = useState('');
+  const { address, setAddress, chain, pick, refused } = useAddressDraft(initialAddress);
+  const existingGroups = allGroups(contacts).slice(0, 6);
+
+  const followLink = (text: string): boolean => {
+    if (!looksLikeLink(text)) {
+      return false;
+    }
+    navigate(PopupPath.LINK, { state: { uri: text.trim(), via: 'pasted' } });
+    return true;
+  };
+
+  const save = async () => {
+    if (refused || (address.trim() && !chain)) {
+      return;
+    }
+    const cleanSite = normalizeSite(site);
+    const contact = await addContact({
+      name: name.trim(),
+      ...(group.trim() ? { groups: [group.trim()] } : {}),
+      ...(cleanSite ? { sites: [{ site: cleanSite, at: Date.now() }] } : {}),
+    });
+    if (address.trim() && chain) {
+      await addAddress(contact.id, { network: chain, address: address.trim() });
+    }
+    navigate(contactPath(contact.id), { replace: true });
+  };
+
+  return (
+    <form
+      className='flex flex-col gap-3'
+      onSubmit={e => {
+        e.preventDefault();
+        if (!followLink(address)) {
+          void save();
+        }
+      }}
+    >
+      <Input
+        aria-label='address'
+        placeholder='wallet address (or paste a card link)'
+        value={address}
+        onChange={e => {
+          if (!followLink(e.target.value)) {
+            setAddress(e.target.value);
+          }
+        }}
+        className='font-mono text-xs'
+        autoFocus
+      />
+      <Input
+        aria-label='name'
+        placeholder='name'
+        value={name}
+        onChange={e => setName(e.target.value)}
+      />
+      <ChainRow chain={chain} onPick={pick} />
+      <Input
+        aria-label='group'
+        placeholder='group tag (optional · poker, work...)'
+        value={group}
+        onChange={e => setGroup(e.target.value)}
+      />
+      {existingGroups.length > 0 && (
+        <div className='-mt-1 flex flex-wrap gap-1.5'>
+          {existingGroups.map(g => (
+            <button
+              key={g}
+              type='button'
+              onClick={() => setGroup(g)}
+              className='border border-border-soft bg-elev-1 px-2 py-0.5 text-[11px] text-fg-muted hover:bg-elev-2 hover:text-fg-high'
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      )}
+      <Input
+        aria-label='site'
+        placeholder='site where you know them (optional)'
+        value={site}
+        onChange={e => setSite(e.target.value)}
+      />
+      {refused && <span className='text-[11px] text-warn'>{refused}</span>}
+      <Button type='submit' disabled={!name.trim() || !!refused || (!!address.trim() && !chain)}>
+        save contact
+      </Button>
+    </form>
+  );
+};
+
+/** pending invites: outbound waiting cards + pending site introductions */
+const PendingPanel = ({
+  rooms,
+  onShareCard,
+}: {
+  rooms: readonly PeopleRoom[];
+  onShareCard: () => void;
+}) => {
+  const pending = pendingInvitesOf(rooms);
+  const connects = pending.filter(
+    (p): p is Extract<typeof p, { kind: 'connect' }> => p.kind === 'connect',
+  );
+  if (!pending.length) {
+    return (
+      <div className='flex flex-col items-start gap-3 py-4'>
+        <span className='text-[13px] text-fg-muted'>no pending invites right now</span>
+        <Button variant='secondary' size='sm' onClick={onShareCard}>
+          share your card
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className='flex flex-col gap-4'>
+      <WaitingCards />
+      {connects.length > 0 && (
+        <section className='flex flex-col gap-1.5'>
+          <h2 className='text-xs tracking-[0.04em] text-fg-muted'>site introductions</h2>
+          <div className='flex flex-col divide-y divide-border-soft border border-border-soft bg-elev-1'>
+            {connects.map(c => (
+              <div key={c.roomId} className='flex h-14 items-center gap-3 px-3'>
+                <span
+                  className='size-2 shrink-0 animate-pulse bg-zigner-gold motion-reduce:animate-none'
+                  aria-hidden='true'
+                />
+                <span className='flex min-w-0 grow flex-col gap-0.5'>
+                  <Clipped className='text-[13px] text-fg-high'>
+                    {c.name} · {c.site}
+                  </Clipped>
+                  <span className='text-[11px] text-fg-muted'>
+                    {dayAt(c.at)} · waiting for them to say yes
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};
+
+type AddTab = 'card' | 'address' | 'pending';
 
 export const cardUrl = (b64: string) => toWebUri({ kind: 'contact', card: b64 });
 export const cardZafuUri = (b64: string) => toUri({ kind: 'contact', card: b64 });
@@ -314,11 +481,20 @@ export function AddPersonPage() {
   const cards = useMyCards();
   const [fresh, setFresh] = useState<Fresh>();
   const roomId = params.get('room') ?? undefined;
+  const fromContacts = params.get('from') === 'contacts';
+  const backPath = fromContacts ? PopupPath.CONTACTS : PopupPath.INBOX;
+  const initialTab = params.get('tab');
+  const [tab, setTab] = useState<AddTab>(
+    initialTab === 'address' || initialTab === 'pending' ? initialTab : 'card',
+  );
+  const [prefillAddress, setPrefillAddress] = useState('');
   const [making, setMaking] = useState(false);
   const [failed, setFailed] = useState<'card' | 'relay'>();
   const now = useNow(30_000);
-  const room = useMyRooms().find(r => r.id === roomId);
+  const rooms = useMyRooms();
+  const room = rooms.find(r => r.id === roomId);
   const card = room?.card;
+  const pendingCount = pendingInvitesOf(rooms).length;
   useWatchRoom(card?.state === 'waiting' ? roomId : undefined);
   useCardSync();
 
@@ -393,106 +569,144 @@ export function AddPersonPage() {
     : 0;
   const waiting = !card || card.state === 'waiting';
   const arrived = card?.state === 'waiting' && !!card.answers?.length;
+  const activeTab: AddTab = roomId ? 'card' : tab;
+  const tabOptions: SegmentedOption<AddTab>[] = [
+    { value: 'card', label: 'card' },
+    { value: 'address', label: 'address' },
+    { value: 'pending', label: 'pending', meta: pendingCount || undefined },
+  ];
 
   return (
     <div className='flex min-h-full flex-col'>
       <ScreenHeader
-        title='start a chat'
-        backPath={PopupPath.INBOX}
-        meta={<span className='text-[11px] text-fg-muted'>your card</span>}
+        title={fromContacts ? 'add a friend' : 'start a chat'}
+        backPath={backPath}
+        meta={
+          <span className='text-[11px] text-fg-muted'>
+            {activeTab === 'card' ? 'your card' : activeTab}
+          </span>
+        }
       />
       <main className='flex grow flex-col gap-3 px-4 pb-3 pt-3.5'>
-        {cards.cannot ? (
-          <Cue tone='warn' text='cards need a wallet whose recovery phrase is on this computer' />
-        ) : arrived && room ? (
-          <Arrived room={room} />
-        ) : (
-          waiting && (
-            <>
-              <div className='flex size-[190px] items-center justify-center self-center border border-border-hard bg-[#f6f2e8] p-2.5'>
-                {link ? (
-                  <QrCode value={link} size={168} label='your card' ecLevel='L' />
-                ) : (
-                  <Button
-                    variant='secondary'
-                    disabled={making || !cards.ready}
-                    onClick={() => void make()}
-                  >
-                    show your card
-                  </Button>
-                )}
-              </div>
-              <ShareWays
-                disabled={making || !cards.ready}
-                ways={[
-                  {
-                    name: 'for zafu',
-                    meta: 'works offline · they paste it into zafu',
-                    text: copied(cardZafuUri),
-                  },
-                  {
-                    name: 'for anyone',
-                    meta: 'opens zafu.pro, which sees a visit, never the card',
-                    text: copied(cardUrl),
-                  },
-                ]}
-              />
-              {typeof navigator.share === 'function' && (
-                <Button
-                  variant='secondary'
-                  disabled={making || !cards.ready}
-                  onClick={() => void share()}
-                >
-                  <span className='i-lucide-share size-4' aria-hidden='true' />
-                  share
-                </Button>
-              )}
-            </>
-          )
+        {!roomId && (
+          <Segmented
+            label='add friend method'
+            value={activeTab}
+            onChange={setTab}
+            options={tabOptions}
+          />
         )}
-        {!cards.cannot && !arrived && <TheirLink />}
-        {cards.cannot || arrived ? null : failed === 'card' ? (
-          <Cue
-            tone='warn'
-            text='sorry, zafu could not make your card. please unlock and try again.'
-          />
-        ) : failed === 'relay' ? (
-          <Cue
-            tone='warn'
-            text='no one can answer until the relay is allowed'
-            meta={
-              <button
-                type='button'
-                onClick={() => void make()}
-                className='text-zigner-gold hover:underline'
-              >
-                allow
-              </button>
-            }
-          />
-        ) : card?.state === 'answered' ? (
-          <Answered contactId={card.contactId} at={card.at} checked={card.checked} />
-        ) : card?.state === 'cancelled' || card?.state === 'cancelling' ? (
-          <Cue tone='warn' text='this card was cancelled' />
-        ) : card && (card.copied || card.shared) ? (
-          <div className='flex flex-col gap-1'>
-            <Cue live text='waiting for an answer' meta={`${waitedMin} min`} />
-            <Cue
-              text={card.shared && card.shared > (card.copied ?? 0) ? 'link shared' : 'link copied'}
-              meta={hhmm(Math.max(card.copied ?? 0, card.shared ?? 0))}
-            />
-            <RelayCue onAllow={allow} />
-          </div>
+        {activeTab === 'address' ? (
+          <SaveAddressPanel key={prefillAddress} initialAddress={prefillAddress} />
+        ) : activeTab === 'pending' ? (
+          <PendingPanel rooms={rooms} onShareCard={() => setTab('card')} />
         ) : (
-          <Cue
-            text={
-              link
-                ? 'ready for the next person'
-                : making
-                  ? 'making your card'
-                  : 'made when you show, copy or share it'
-            }
-          />
+          <>
+            {cards.cannot ? (
+              <Cue
+                tone='warn'
+                text='cards need a wallet whose recovery phrase is on this computer'
+              />
+            ) : arrived && room ? (
+              <Arrived room={room} />
+            ) : (
+              waiting && (
+                <>
+                  <div className='flex size-[190px] items-center justify-center self-center border border-border-hard bg-[#f6f2e8] p-2.5'>
+                    {link ? (
+                      <QrCode value={link} size={168} label='your card' ecLevel='L' />
+                    ) : (
+                      <Button
+                        variant='secondary'
+                        disabled={making || !cards.ready}
+                        onClick={() => void make()}
+                      >
+                        show your card
+                      </Button>
+                    )}
+                  </div>
+                  <ShareWays
+                    disabled={making || !cards.ready}
+                    ways={[
+                      {
+                        name: 'for zafu',
+                        meta: 'works offline · they paste it into zafu',
+                        text: copied(cardZafuUri),
+                      },
+                      {
+                        name: 'for anyone',
+                        meta: 'opens zafu.pro, which sees a visit, never the card',
+                        text: copied(cardUrl),
+                      },
+                    ]}
+                  />
+                  {typeof navigator.share === 'function' && (
+                    <Button
+                      variant='secondary'
+                      disabled={making || !cards.ready}
+                      onClick={() => void share()}
+                    >
+                      <span className='i-lucide-share size-4' aria-hidden='true' />
+                      share
+                    </Button>
+                  )}
+                </>
+              )
+            )}
+            {!cards.cannot && !arrived && (
+              <TheirLink
+                onAddress={addr => {
+                  setPrefillAddress(addr);
+                  setTab('address');
+                }}
+              />
+            )}
+            {cards.cannot || arrived ? null : failed === 'card' ? (
+              <Cue
+                tone='warn'
+                text='sorry, zafu could not make your card. please unlock and try again.'
+              />
+            ) : failed === 'relay' ? (
+              <Cue
+                tone='warn'
+                text='no one can answer until the relay is allowed'
+                meta={
+                  <button
+                    type='button'
+                    onClick={() => void make()}
+                    className='text-zigner-gold hover:underline'
+                  >
+                    allow
+                  </button>
+                }
+              />
+            ) : card?.state === 'answered' ? (
+              <Answered contactId={card.contactId} at={card.at} checked={card.checked} />
+            ) : card?.state === 'cancelled' || card?.state === 'cancelling' ? (
+              <Cue tone='warn' text='this card was cancelled' />
+            ) : card && (card.copied || card.shared) ? (
+              <div className='flex flex-col gap-1'>
+                <Cue live text='waiting for an answer' meta={`${waitedMin} min`} />
+                <Cue
+                  text={
+                    card.shared && card.shared > (card.copied ?? 0) ? 'link shared' : 'link copied'
+                  }
+                  meta={hhmm(Math.max(card.copied ?? 0, card.shared ?? 0))}
+                />
+                <RelayCue onAllow={allow} />
+              </div>
+            ) : (
+              <Cue
+                text={
+                  link
+                    ? 'ready for the next person'
+                    : making
+                      ? 'making your card'
+                      : 'made when you show, copy or share it'
+                }
+              />
+            )}
+          </>
         )}
       </main>
       <footer className='flex shrink-0 gap-2 border-t border-border-soft px-4 pb-4 pt-3'>
@@ -506,7 +720,7 @@ export function AddPersonPage() {
         <Button
           variant='secondary'
           className='flex-1'
-          onClick={() => navigate(PopupPath.INBOX, { replace: true })}
+          onClick={() => navigate(backPath, { replace: true })}
         >
           done
         </Button>

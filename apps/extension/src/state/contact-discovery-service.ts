@@ -24,13 +24,13 @@ import { createHttpRelayTransport, type RelayTransport } from '@zafu/zid';
 import { useStore } from '.';
 import { readEncryptedWithMigration } from './encrypted-storage';
 import type { Contact } from './contacts';
-import { discoverForScope } from './contact-discovery';
+import { discoverForScope, resolvePresencePolicy, type PresencePolicy } from './contact-discovery';
 import {
   DEFAULT_CONTACT_DISCOVERY_RELAY,
   discoveryOn,
   isUsableRelayEndpoint,
 } from '../config/contact-discovery-relay';
-import { siteFindsFriends } from './find-friends';
+import { getOnlineVisibility, siteFindsFriends, siteVisibilityPolicy } from './find-friends';
 
 /** the outward refusal. ONE message and code for every "can't serve this"
  *  reason (off, unconfigured, locked, no identity) so an arbitrary origin
@@ -50,6 +50,8 @@ export interface ContactDiscoveryDeps {
   locked: () => Promise<boolean>;
   /** this site holds the per-site "friends can find you here" grant */
   siteAllowed: (origin: string) => Promise<boolean>;
+  /** effective gradual online visibility policy for this origin (defaults to 'friends') */
+  policy?: (origin: string) => Promise<PresencePolicy>;
   /** the wallet's contacts (decrypted). */
   contacts: () => Promise<Contact[]>;
   /** mnemonic + the selected wallet's id, or null when no key is selected. */
@@ -73,6 +75,8 @@ export const contactDiscoveryDeps: ContactDiscoveryDeps = {
   },
   locked: async () => !(await sessionExtStorage.get('passwordKey')),
   siteAllowed: siteFindsFriends,
+  policy: async origin =>
+    resolvePresencePolicy(await getOnlineVisibility(), await siteVisibilityPolicy(origin)),
   contacts: async () =>
     (await readEncryptedWithMigration<Contact[]>(localExtStorage, sessionExtStorage, 'contacts')) ??
     [],
@@ -110,6 +114,10 @@ export const runDiscoveryForScope = async (
     if (!(await deps.siteAllowed(appScope))) {
       return NOT_AVAILABLE;
     }
+    const policy = (await deps.policy?.(appScope)) ?? { visibility: 'friends' };
+    if (policy.visibility === 'off') {
+      return NOT_AVAILABLE;
+    }
     if (await deps.locked()) {
       return NOT_AVAILABLE;
     }
@@ -125,6 +133,7 @@ export const runDiscoveryForScope = async (
       mnemonic: identity.mnemonic,
       walletId: identity.walletId,
       transport: deps.transport(relayEndpoint, relayToken),
+      policy,
     });
     return { contacts: discovered };
   } catch (e) {

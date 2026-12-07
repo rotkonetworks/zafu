@@ -129,4 +129,19 @@ describe('zafu_invite_friend', () => {
     });
     expect(deps.say).not.toHaveBeenCalled();
   });
+
+  it('finds merged cross-site friends whose secondary site lives in contact.sites', async () => {
+    const hexHandle = 'ab'.repeat(32);
+    const merged: Contact = {
+      ...contact('a', 'https://other.app', 'cd'.repeat(32)),
+      sites: [{ site: 'zk.poker', handle: hexHandle, name: 'ace' }],
+    };
+    const deps = depsWith({
+      contacts: async () => [merged],
+      pairRooms: async () => new Set([pairId('a')]),
+    });
+    expect(await call(deps, { type: 'zafu_friends' })).toEqual({
+      friends: [{ handle: hexHandle, name: 'ace' }],
+    });
+  });
 });

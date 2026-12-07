@@ -69,6 +69,8 @@ interface ScopeState {
   service: PresenceService;
   scheduler: PresenceScheduler;
   box: { args: PublishArgs };
+  /** handles published in the current epoch (never retains secret bytes) */
+  publishedIds?: Set<string>;
 }
 
 interface Ready {
@@ -86,10 +88,14 @@ export const createDiscoveryPresence = (
   const holds = new Map<string, Set<PresenceHold>>();
   const scopes = new Map<string, ScopeState>();
 
-  /** the site may beacon at all: discovery on, a usable relay, and the site's grant */
+  /** the site may beacon at all: discovery on, usable relay, site grant, and visibility not off */
   const granted = async (origin: string): Promise<boolean> => {
     const { enabled, relayEndpoint } = await deps.settings();
-    return enabled && isUsableRelayEndpoint(relayEndpoint) && (await deps.siteAllowed(origin));
+    if (!enabled || !isUsableRelayEndpoint(relayEndpoint) || !(await deps.siteAllowed(origin))) {
+      return false;
+    }
+    const policy = await deps.policy?.(origin);
+    return policy?.visibility !== 'off';
   };
 
   /** everything a write needs, or undefined (locked, no key) */
@@ -125,10 +131,16 @@ export const createDiscoveryPresence = (
     return state;
   };
 
-  const peersFor = async (origin: string, r: Ready): Promise<DiscoveryPeer[]> => {
+  const allMutualPeersFor = async (origin: string, r: Ready): Promise<DiscoveryPeer[]> => {
     const contacts = await deps.contacts();
     const secrets = deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
     return buildDiscoveryPeers(contacts, origin, secrets);
+  };
+
+  const peersFor = async (origin: string, r: Ready): Promise<DiscoveryPeer[]> => {
+    const [contacts, policy] = await Promise.all([deps.contacts(), deps.policy?.(origin)]);
+    const secrets = deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
+    return buildDiscoveryPeers(contacts, origin, secrets, policy);
   };
 
   /** one beacon for `origin` this window, if it has none yet. Never throws. */
@@ -146,11 +158,13 @@ export const createDiscoveryPresence = (
       if (state.scheduler.lastPublishedEpoch === epoch) {
         return;
       }
+      const peers = await peersFor(origin, r);
       state.box.args = {
         record: buildPresenceRecord(origin, epoch),
-        peers: await peersFor(origin, r),
+        peers,
       };
       await state.scheduler.tick();
+      state.publishedIds = new Set(peers.map(p => p.id));
     } catch (e) {
       console.warn('[contact-presence] publish failed:', e);
     }
@@ -167,7 +181,9 @@ export const createDiscoveryPresence = (
     try {
       const r = await ready();
       if (r) {
-        await state.service.withdrawSelf(await peersFor(origin, r), epoch);
+        const all = await allMutualPeersFor(origin, r);
+        const published = state.publishedIds ? all.filter(p => state.publishedIds!.has(p.id)) : all;
+        await state.service.withdrawSelf(published, epoch);
       }
     } catch (e) {
       console.warn('[contact-presence] withdraw failed:', e);
@@ -211,10 +227,35 @@ export const createDiscoveryPresence = (
     publishNow: beacon,
     async recheck() {
       const origins = new Set([...holds.keys(), ...scopes.keys()]);
+      const epoch = presenceEpoch(nowSeconds());
       for (const origin of origins) {
         if (!(await granted(origin).catch(() => false))) {
           await withdraw(origin);
           drop(origin);
+          continue;
+        }
+        // visibility tightened while still granted (e.g. friends -> pinned):
+        // withdraw tags for peers who are no longer allowed in this epoch
+        const state = scopes.get(origin);
+        if (state?.scheduler.lastPublishedEpoch === epoch && state.publishedIds?.size) {
+          try {
+            const r = await ready();
+            if (r) {
+              const nextPeers = await peersFor(origin, r);
+              const keepIds = new Set(nextPeers.map(p => p.id));
+              const droppedIds = [...state.publishedIds].filter(id => !keepIds.has(id));
+              if (droppedIds.length) {
+                const droppedSet = new Set(droppedIds);
+                const removed = (await allMutualPeersFor(origin, r)).filter(p =>
+                  droppedSet.has(p.id),
+                );
+                await state.service.withdrawSelf(removed, epoch);
+                state.publishedIds = keepIds;
+              }
+            }
+          } catch (e) {
+            console.warn('[contact-presence] partial withdraw failed:', e);
+          }
         }
       }
     },
