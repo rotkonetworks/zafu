@@ -30,6 +30,12 @@ export interface LightdInfo {
   gitCommit: string;
   /** field 14: the full node behind it, e.g. "/Zebra:6.4.2/" */
   zcashdSubversion: string;
+  /** field 16: name of next pending network upgrade, empty if none scheduled */
+  upgradeName: string;
+  /** field 17: height of next pending upgrade, 0 if none scheduled */
+  upgradeHeight: number;
+  /** field 18: version of lightwallet-protocol served by this server */
+  lightwalletProtocolVersion: string;
 }
 
 export const EMPTY_LIGHTD_INFO: Readonly<LightdInfo> = {
@@ -41,6 +47,9 @@ export const EMPTY_LIGHTD_INFO: Readonly<LightdInfo> = {
   blockHeight: 0,
   gitCommit: '',
   zcashdSubversion: '',
+  upgradeName: '',
+  upgradeHeight: 0,
+  lightwalletProtocolVersion: '',
 };
 
 /**
@@ -67,6 +76,8 @@ export const decodeLightdInfo = (buf: Uint8Array): LightdInfo => {
         info.saplingActivationHeight = v[0];
       } else if (field === 7) {
         info.blockHeight = v[0];
+      } else if (field === 17) {
+        info.upgradeHeight = v[0];
       }
       pos = v[1];
     } else if (wire === WIRE_LEN) {
@@ -94,7 +105,14 @@ export const decodeLightdInfo = (buf: Uint8Array): LightdInfo => {
 export const LIGHTD_INFO_STRINGS: Partial<
   Record<
     number,
-    'version' | 'vendor' | 'chainName' | 'consensusBranchId' | 'gitCommit' | 'zcashdSubversion'
+    | 'version'
+    | 'vendor'
+    | 'chainName'
+    | 'consensusBranchId'
+    | 'gitCommit'
+    | 'zcashdSubversion'
+    | 'upgradeName'
+    | 'lightwalletProtocolVersion'
   >
 > = {
   1: 'version',
@@ -103,4 +121,6 @@ export const LIGHTD_INFO_STRINGS: Partial<
   6: 'consensusBranchId',
   8: 'gitCommit',
   14: 'zcashdSubversion',
+  16: 'upgradeName',
+  18: 'lightwalletProtocolVersion',
 };

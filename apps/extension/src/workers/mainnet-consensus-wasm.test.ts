@@ -25,7 +25,9 @@ const SEED =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const NU63 = 0x37a5165b;
 const NU7 = 0x77190ad9;
+const NU8 = 0x42e13092;
 const NU63_ACTIVATION = 3_428_143;
+const NU7_ACTIVATION = 3_543_405;
 /** tx header: version | overwintered, version group id, consensus branch id (LE) */
 const V6 = '06000080';
 /** a mainnet tex address, paid as its P2PKH twin */
@@ -90,7 +92,7 @@ describe('mainnet consensus on the real wasm', () => {
     }
   };
 
-  test.each([NU63_ACTIVATION, 3_506_464, 10_000_000])(
+  test.each([NU63_ACTIVATION, 3_506_464, NU7_ACTIVATION - 1])(
     'an ironwood send at mainnet height %i is V6 bound to NU6.3',
     target => {
       const txHex = ironwoodSend(target, NU63);
@@ -100,15 +102,21 @@ describe('mainnet consensus on the real wasm', () => {
     300_000,
   );
 
-  test('an ironwood send before NU6.3 is refused; one expecting NU7 follows the node', () => {
+  test('an ironwood send before NU6.3 is refused; NU7 and NU8 follow the node (forward-only)', () => {
     expect(() => ironwoodSend(NU63_ACTIVATION - 1, NU63)).toThrow(/branch/i);
-    // the blob trusts the node's NU7 report, and so does the worker guard
+    // Past compiled NU7 activation, stale NU6.3 is refused while NU7 and NU8 succeed
+    expect(() => ironwoodSend(NU7_ACTIVATION, NU63)).toThrow(/branch/i);
     const txHex = ironwoodSend(10_000_000, NU7);
     expect(txHex.slice(0, 8)).toBe(V6);
     expect(branchLe(txHex)).toBe('d90a1977');
+    // NU8 is forward-only: refused at/before NU7 activation, bound past NU7
+    expect(() => ironwoodSend(NU7_ACTIVATION, NU8)).toThrow(/branch/i);
+    const nu8Hex = ironwoodSend(NU7_ACTIVATION + 1, NU8);
+    expect(nu8Hex.slice(0, 8)).toBe(V6);
+    expect(branchLe(nu8Hex)).toBe('9230e142');
   }, 300_000);
 
-  test('a mainnet transparent send binds NU6.3, or NU7 when the node reports it', async () => {
+  test('a mainnet transparent send binds NU6.3, NU7, or NU8 when the node reports it', async () => {
     const keys = new wasm.SpendKeys(SEED, 0, true);
     try {
       const own = p2pkh(keys.transparent_pubkey(0));
@@ -135,13 +143,15 @@ describe('mainnet consensus on the real wasm', () => {
           reviewedFee: plan.fee,
         });
       };
-      for (const tip of [NU63_ACTIVATION - 1, 3_506_464, 10_000_000]) {
+      for (const tip of [NU63_ACTIVATION - 1, 3_506_464, NU7_ACTIVATION - 2]) {
         const { txHex } = await send(tip, NU63);
         expect(txHex.slice(0, 8)).toBe('05000080');
         expect(branchLe(txHex)).toBe('5b16a537');
       }
-      // NU7 is bound only because the node says so (zcli #26)
       expect(branchLe((await send(10_000_000, NU7)).txHex)).toBe('d90a1977');
+      // NU8 transparent V5 send follows the node past NU7 and refuses before NU7
+      expect(branchLe((await send(10_000_000, NU8)).txHex)).toBe('9230e142');
+      await expect(send(NU7_ACTIVATION - 1, NU8)).rejects.toThrow(/branch id/);
       await expect(send(NU63_ACTIVATION - 2, NU63)).rejects.toThrow(/branch id/);
     } finally {
       keys.free();
@@ -154,11 +164,11 @@ describe('mainnet consensus on the real wasm', () => {
     }
   });
 
-  test('the worker takes NU6.3 or NU7 as the node reports it, on mainnet and testnet', () => {
+  test('the worker takes NU6.3, NU7 or NU8 as the node reports it, on mainnet and testnet', () => {
     const hex = (id: number) => id.toString(16).padStart(8, '0');
     for (const mainnet of [true, false]) {
-      expect([...ironwoodBranchIds(mainnet)]).toEqual([hex(NU63), hex(NU7)]);
-      for (const id of [hex(NU63), hex(NU7)]) {
+      expect([...ironwoodBranchIds(mainnet)]).toEqual([hex(NU63), hex(NU7), hex(NU8)]);
+      for (const id of [hex(NU63), hex(NU7), hex(NU8)]) {
         expect(ironwoodBranchRefusal(id, mainnet, 'turnstile migration')).toBeUndefined();
       }
     }
@@ -172,9 +182,11 @@ describe('mainnet consensus on the real wasm', () => {
     }
   });
 
-  test('on mainnet NU7 day the guard and the blob agree: both follow the node', () => {
+  test('on mainnet NU7 and NU8 day the guard and the blob agree: both follow the node', () => {
     expect(() => ironwoodSend(NU63_ACTIVATION, NU63)).not.toThrow();
     expect(ironwoodBranchRefusal(NU7.toString(16), true, 'ironwood send')).toBeUndefined();
     expect(branchLe(ironwoodSend(NU63_ACTIVATION, NU7))).toBe('d90a1977');
+    expect(ironwoodBranchRefusal(NU8.toString(16), true, 'ironwood send')).toBeUndefined();
+    expect(branchLe(ironwoodSend(NU7_ACTIVATION + 1, NU8))).toBe('9230e142');
   }, 300_000);
 });
