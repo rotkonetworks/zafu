@@ -177,6 +177,31 @@ commitment_bundle_json, next_delegation_state_json }` (no `shares`) and
   `voting-wasm` `local_chain_e2e` ran these bindings against a local svoted
   v1.6.1-rc.5 (37 proposals, votes on 37 and 17, tally finalized).
 
+## 2026-12-07 rebuild - NU8 (0x42e13092) Phase 1 support
+
+- source repo: zcli worktree `/steam/rotko/zcli-nu8`, branch `spike/nu8-crates`,
+  rev `82c278d` (based on `master` `96ff05a`, with `zakura-*` bumped to
+  `=7.0.0-alpha.2`, `zakura-pczt = "=0.2.0-alpha.1"`, `zakura-zcash-script =
+  "=0.0.4-alpha.2"`, and `frostito` on `common-7` `c12bc76`).
+- why: Phase 1 NU8 readiness - compiles in `BranchId::Nu8` (`0x42e13092`) with
+  `activation_height = None`, extends `NodeParams` with allowlisted,
+  forward-only NU8 activation past NU7 (`3,543,405` mainnet / `4,465,026`
+  testnet) and 120-block default expiry delta, and maps `BranchId::Nu8` to
+  `orchard_v3()`. V5 and V6 sends remain valid under NU8.
+- toolchain: nightly rustc, wasm-bindgen CLI 0.2.129, wasm-opt (binaryen) 130
+  (`/nix/store/azhmf1il8da9pps80bk2f4l6ql6bgfg7-binaryen-130`).
+- sha256(zafu_wasm_bg.wasm) =
+  30f8b45e2723c2234d854c1791fb74302d543eb98ab7317202596b33acd736d9
+- sha256(zafu_wasm.js) =
+  258df91aada557d2fceabf853adc9a935a52903348daca4b274377dbc168e28c
+- sha256(zafu_wasm.d.ts) =
+  e1f744b46e85f4b0fb43c2dfc6b5d78900c24f87ee20e5ea0c779909ed801c1e
+- sha256(zafu_wasm_bg.wasm.d.ts) =
+  f7f16b70ab2e5bea06b0c730beeb4a775eaaffa96d6b8cbe76ab6b3d865efc15
+- rayon snippet hash unchanged (`wasm-bindgen-rayon-38edf6e439f6d70d`); patched
+  `workerHelpers.js` (`wbgRayonBase`) verified in both `packages/zcash-wasm/`
+  and `apps/extension/public/zafu-wasm/`.
+
 ## 2026-11-10 rebuild - zakura common 4.0 (NU7 mainnet height built in)
 
 - source repo: zcli, branch `chore/zcash-crates-upstream`, rev `ea9e9a0`
