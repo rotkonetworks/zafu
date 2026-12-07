@@ -17,6 +17,7 @@
  * here touches the network.
  */
 
+import { localExtStorage } from '@repo/storage-chrome/local';
 import { isValidExternalSender } from './senders/external';
 import { contactDiscoveryDeps } from './state/contact-discovery-service';
 import { createDiscoveryPresence, type PresenceHold } from './state/discovery-presence';
@@ -104,11 +105,23 @@ export const startDiscoveryPresence = (): void => {
       return;
     }
     const prefs = changes['zidPreferences'];
-    if (prefs || changes['zidDiscovery']) {
+    const disc = changes['zidDiscovery'];
+    if (prefs || disc) {
       void discoveryPresence.recheck();
     }
     if (prefs) {
       void holdOpenTabs(newlyGranted(prefs));
+    }
+    // coming back from global invisible ('off'): hold open granted tabs immediately
+    const wasOff = (disc?.oldValue as { visibility?: string } | undefined)?.visibility === 'off';
+    const nowOn = (disc?.newValue as { visibility?: string } | undefined)?.visibility !== 'off';
+    if (disc && wasOff && nowOn) {
+      void localExtStorage.get('zidPreferences').then(all => {
+        const origins = Object.entries((all ?? {}) as NonNullable<Prefs>)
+          .filter(([, p]) => p?.findFriends === true)
+          .map(([o]) => o);
+        return holdOpenTabs(origins);
+      });
     }
   });
 };

@@ -20,11 +20,15 @@ export const DEFAULT_PREF: ZidSitePreference = { mode: 'site', rotation: 0, iden
 export const hostOf = (origin: string): string =>
   origin.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
-/** "knows you as player 7f3a": the site's own name for you, else what it holds, and 4 hex of that key */
+/** "knows you as player 7f3a" or "cross-site · 7f3a": how this site knows you */
 export const knownLine = (s: SiteIdentity): string => {
   const key = s.shares[s.shares.length - 1]?.publicKey.slice(0, 4);
   const role =
     s.perms?.displayName ?? (s.perms?.granted.includes('passkey') ? 'passkey' : undefined);
+  if (s.pref.mode === 'cross-site') {
+    const detail = [role, key].filter(Boolean).join(' ');
+    return detail ? `cross-site · ${detail}` : 'cross-site identity';
+  }
   if (!role && !key) {
     return 'knows your wallet';
   }

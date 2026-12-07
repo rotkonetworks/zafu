@@ -84,6 +84,18 @@ export interface ContactAddress {
   lastUsedAt?: number;
 }
 
+/** a site or app where you know this contact (cross-site alias or link) */
+export interface ContactSiteIdentity {
+  /** host or origin, e.g. "poker.rotko.net" or "github.com" */
+  site: string;
+  /** their handle, username or site pubkey there */
+  handle?: string;
+  /** how they are known on that site */
+  name?: string;
+  /** when linked (ms) */
+  at?: number;
+}
+
 /** a contact (person) with multiple addresses */
 export interface Contact {
   id: string;
@@ -128,6 +140,14 @@ export interface Contact {
   pqBox?: string;
   /** the site that introduced you (zafu_connect) and their key there: that site may list them */
   introduced?: { origin: string; handle: string; at: number; name?: string };
+  /** additional sites and handles where you know this person */
+  sites?: ContactSiteIdentity[];
+  /** user-defined categories/tags for organizing the contact book */
+  groups?: string[];
+  /** when true, omit this contact from private site friend-discovery */
+  discoveryHidden?: boolean;
+  /** specific site origins/hosts where this contact is excluded from discovery */
+  discoveryBlockedSites?: string[];
   /** the card you last gave them (people/my-card), so a change sends an update */
   given?: GivenCard;
   /** bumped when you give them a new address */
@@ -209,6 +229,11 @@ export interface ContactsSlice {
       zid?: string;
       zcashme?: string;
       website?: string;
+      groups?: string[];
+      sites?: ContactSiteIdentity[];
+      favorite?: boolean;
+      discoveryHidden?: boolean;
+      discoveryBlockedSites?: string[];
       /** contact-card KA key; supplied when a discovery-capable share is imported */
       card?: ContactCardKey;
       rel?: ContactRel;
@@ -218,14 +243,20 @@ export interface ContactsSlice {
     },
   ) => Promise<Contact>;
 
-  /** update contact info (name, notes, zid, website, card) */
+  /** update contact info (name, notes, zid, website, groups, sites, discovery, card) */
   updateContact: (
     id: string,
     updates: {
       name?: string;
       notes?: string;
       zid?: string;
+      zcashme?: string;
       website?: string;
+      groups?: string[];
+      sites?: ContactSiteIdentity[];
+      favorite?: boolean;
+      discoveryHidden?: boolean;
+      discoveryBlockedSites?: string[];
       card?: ContactCardKey;
       rel?: ContactRel;
       pairKa?: string;
@@ -234,6 +265,9 @@ export interface ContactsSlice {
       addresses?: Omit<ContactAddress, 'id'>[];
     } & ContactV2,
   ) => Promise<void>;
+
+  /** merge another contact into `keepId`, combining addresses, sites, groups, and notes */
+  mergeContacts: (keepId: string, dropId: string) => Promise<void>;
 
   /** remove a contact */
   removeContact: (id: string) => Promise<void>;
@@ -299,6 +333,182 @@ export interface ContactsSlice {
 }
 
 const generateId = () => crypto.randomUUID();
+
+/** normalize a site/origin string to its lowercase host (with port if any) */
+export const normalizeSite = (raw: string): string => {
+  const s = raw.trim().replace(/\/+$/, '');
+  if (!s) {
+    return '';
+  }
+  try {
+    const u = new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`);
+    return u.host.toLowerCase();
+  } catch {
+    return s.toLowerCase();
+  }
+};
+
+/** trim, lowercase, and deduplicate category tags */
+export const normalizeGroups = (groups?: readonly string[]): string[] | undefined => {
+  if (!groups?.length) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of groups) {
+    const g = raw.trim().toLowerCase();
+    if (g && !seen.has(g)) {
+      seen.add(g);
+      out.push(g);
+    }
+  }
+  return out.length ? out : undefined;
+};
+
+/** clean and deduplicate cross-site identities */
+export const normalizeSites = (
+  sites?: readonly ContactSiteIdentity[],
+): ContactSiteIdentity[] | undefined => {
+  if (!sites?.length) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: ContactSiteIdentity[] = [];
+  for (const entry of sites) {
+    const site = normalizeSite(entry.site);
+    if (!site) {
+      continue;
+    }
+    const handle = entry.handle?.trim() || undefined;
+    const name = entry.name?.trim() || undefined;
+    const key = `${site}|${(handle ?? '').toLowerCase()}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push({
+      site,
+      ...(handle ? { handle } : {}),
+      ...(name ? { name } : {}),
+      ...(entry.at ? { at: entry.at } : {}),
+    });
+  }
+  return out.length ? out : undefined;
+};
+
+const normalizeBlockedSites = (sites?: readonly string[]): string[] | undefined => {
+  if (!sites?.length) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of sites) {
+    const host = normalizeSite(s);
+    if (host && !seen.has(host)) {
+      seen.add(host);
+      out.push(host);
+    }
+  }
+  return out.length ? out : undefined;
+};
+
+/** merge `drop` into `keep`, preserving `keep.id` and combining all addresses, sites, groups, and notes */
+export const mergeContactRecords = (keep: Contact, drop: Contact): Contact => {
+  const addresses: ContactAddress[] = [...keep.addresses];
+  for (const a of drop.addresses) {
+    const exists = addresses.some(
+      x => x.network === a.network && x.address.toLowerCase() === a.address.toLowerCase(),
+    );
+    if (!exists) {
+      addresses.push(a);
+    }
+  }
+  const introduced = keep.introduced ?? drop.introduced;
+  const extraSites: ContactSiteIdentity[] = [...(keep.sites ?? []), ...(drop.sites ?? [])];
+  if (keep.introduced && drop.introduced) {
+    const sameIntro =
+      normalizeSite(keep.introduced.origin) === normalizeSite(drop.introduced.origin) &&
+      keep.introduced.handle.toLowerCase() === drop.introduced.handle.toLowerCase();
+    if (!sameIntro) {
+      extraSites.push({
+        site: normalizeSite(drop.introduced.origin),
+        handle: drop.introduced.handle,
+        name: drop.introduced.name,
+        at: drop.introduced.at,
+      });
+    }
+  }
+  const introKey = introduced
+    ? `${normalizeSite(introduced.origin)}|${introduced.handle.toLowerCase()}`
+    : undefined;
+  const sites = normalizeSites(
+    extraSites.filter(
+      s => !introKey || `${normalizeSite(s.site)}|${(s.handle ?? '').toLowerCase()}` !== introKey,
+    ),
+  );
+  const groups = normalizeGroups([...(keep.groups ?? []), ...(drop.groups ?? [])]);
+  const blocked = normalizeBlockedSites([
+    ...(keep.discoveryBlockedSites ?? []),
+    ...(drop.discoveryBlockedSites ?? []),
+  ]);
+  const noteParts = [keep.notes?.trim(), drop.notes?.trim()].filter((x): x is string => !!x);
+  const notes =
+    noteParts.length === 2 && noteParts[0] !== noteParts[1] ? noteParts.join('\n') : noteParts[0];
+
+  return {
+    ...drop,
+    ...keep,
+    id: keep.id,
+    name: keep.name.trim() || drop.name.trim(),
+    createdAt: Math.min(keep.createdAt, drop.createdAt),
+    zid: keep.zid ?? drop.zid,
+    card: keep.card ?? drop.card,
+    rel: keep.rel ?? drop.rel,
+    pairKa: keep.pairKa ?? drop.pairKa,
+    relay: keep.relay ?? drop.relay,
+    cardV2: keep.cardV2 ?? drop.cardV2,
+    source: keep.source ?? drop.source,
+    sealChecked: keep.sealChecked ?? drop.sealChecked,
+    pqBox: keep.pqBox ?? drop.pqBox,
+    given: keep.given ?? drop.given,
+    addrGen: keep.addrGen ?? drop.addrGen,
+    introduced,
+    sites,
+    groups,
+    website: keep.website ?? drop.website,
+    zcashme: keep.zcashme ?? drop.zcashme,
+    notes,
+    favorite: keep.favorite || drop.favorite ? true : undefined,
+    discoveryHidden: keep.discoveryHidden || drop.discoveryHidden ? true : undefined,
+    discoveryBlockedSites: blocked,
+    addresses,
+  };
+};
+
+/** choose which contact should be kept on merge so card/pair-room ids stay intact */
+export const pickMergeOrder = (
+  a: Contact,
+  b: Contact,
+  walletId?: string,
+): { keep: Contact; drop: Contact; bothMutual: boolean } => {
+  const aMutual = isMutual(a, walletId);
+  const bMutual = isMutual(b, walletId);
+  if (aMutual && bMutual) {
+    return { keep: a, drop: b, bothMutual: true };
+  }
+  if (bMutual) {
+    return { keep: b, drop: a, bothMutual: false };
+  }
+  if (aMutual) {
+    return { keep: a, drop: b, bothMutual: false };
+  }
+  const aCard = !!(a.zid || a.card || a.rel);
+  const bCard = !!(b.zid || b.card || b.rel);
+  if (bCard && !aCard) {
+    return { keep: b, drop: a, bothMutual: false };
+  }
+  return { keep: a, drop: b, bothMutual: false };
+};
 
 /** contacts writes this realm made: a read that one overtook is stale (state/persist) */
 export const contactsWrites = { n: 0 };
@@ -373,6 +583,9 @@ export const createContactsSlice =
         if (have) {
           return have;
         }
+        const groups = normalizeGroups(data.groups);
+        const sites = normalizeSites(data.sites);
+        const discoveryBlockedSites = normalizeBlockedSites(data.discoveryBlockedSites);
         const contact: Contact = {
           id: data.id ?? generateId(),
           name: data.name.trim(),
@@ -380,6 +593,11 @@ export const createContactsSlice =
           zcashme: data.zcashme?.trim() || undefined,
           website: data.website?.trim() || undefined,
           notes: data.notes?.trim() || undefined,
+          ...(groups ? { groups } : {}),
+          ...(sites ? { sites } : {}),
+          ...(data.favorite ? { favorite: true } : {}),
+          ...(data.discoveryHidden ? { discoveryHidden: true } : {}),
+          ...(discoveryBlockedSites ? { discoveryBlockedSites } : {}),
           card: data.card,
           ...(data.rel ? { rel: data.rel } : {}),
           ...(data.pairKa ? { pairKa: data.pairKa } : {}),
@@ -418,8 +636,26 @@ export const createContactsSlice =
             if (updates.zid !== undefined) {
               contact.zid = updates.zid.trim() || undefined;
             }
+            if (updates.zcashme !== undefined) {
+              contact.zcashme = updates.zcashme.trim() || undefined;
+            }
             if (updates.website !== undefined) {
               contact.website = updates.website.trim() || undefined;
+            }
+            if (updates.groups !== undefined) {
+              contact.groups = normalizeGroups(updates.groups);
+            }
+            if (updates.sites !== undefined) {
+              contact.sites = normalizeSites(updates.sites);
+            }
+            if (updates.favorite !== undefined) {
+              contact.favorite = updates.favorite || undefined;
+            }
+            if (updates.discoveryHidden !== undefined) {
+              contact.discoveryHidden = updates.discoveryHidden || undefined;
+            }
+            if (updates.discoveryBlockedSites !== undefined) {
+              contact.discoveryBlockedSites = normalizeBlockedSites(updates.discoveryBlockedSites);
             }
             if (updates.card !== undefined) {
               contact.card = updates.card;
@@ -457,6 +693,26 @@ export const createContactsSlice =
           state.contacts.contacts = (
             Array.isArray(state.contacts.contacts) ? state.contacts.contacts : []
           ).filter(c => c.id !== id);
+        });
+
+        await persist();
+      },
+
+      mergeContacts: async (keepId, dropId) => {
+        if (keepId === dropId) {
+          return;
+        }
+        set(state => {
+          const list = Array.isArray(state.contacts.contacts) ? state.contacts.contacts : [];
+          const keep = list.find(c => c.id === keepId);
+          const drop = list.find(c => c.id === dropId);
+          if (!keep || !drop) {
+            return;
+          }
+          const merged = mergeContactRecords(keep, drop);
+          state.contacts.contacts = list
+            .filter(c => c.id !== dropId)
+            .map(c => (c.id === keepId ? merged : c));
         });
 
         await persist();
@@ -601,6 +857,17 @@ export const createContactsSlice =
           c =>
             c.name.toLowerCase().includes(q) ||
             c.notes?.toLowerCase().includes(q) ||
+            c.website?.toLowerCase().includes(q) ||
+            c.zcashme?.toLowerCase().includes(q) ||
+            c.groups?.some(g => g.toLowerCase().includes(q)) ||
+            c.introduced?.origin.toLowerCase().includes(q) ||
+            c.introduced?.name?.toLowerCase().includes(q) ||
+            c.sites?.some(
+              s =>
+                s.site.toLowerCase().includes(q) ||
+                s.handle?.toLowerCase().includes(q) ||
+                s.name?.toLowerCase().includes(q),
+            ) ||
             c.addresses.some(
               a => a.address.toLowerCase().includes(q) || a.notes?.toLowerCase().includes(q),
             ),
@@ -617,6 +884,10 @@ export const createContactsSlice =
             notes: c.notes,
             favorite: c.favorite,
             zcashme: c.zcashme,
+            groups: c.groups,
+            sites: c.sites,
+            discoveryHidden: c.discoveryHidden,
+            discoveryBlockedSites: c.discoveryBlockedSites,
             addresses: c.addresses.map(a => ({
               network: a.network,
               address: a.address,
@@ -660,6 +931,10 @@ export const createContactsSlice =
           notes?: string;
           favorite?: boolean;
           zcashme?: string;
+          groups?: string[];
+          sites?: ContactSiteIdentity[];
+          discoveryHidden?: boolean;
+          discoveryBlockedSites?: string[];
           addresses: {
             network: ContactNetwork;
             address: string;
@@ -680,6 +955,10 @@ export const createContactsSlice =
             notes: c.notes,
             favorite: c.favorite,
             zcashme: c.zcashme,
+            groups: normalizeGroups(c.groups),
+            sites: normalizeSites(c.sites),
+            discoveryHidden: c.discoveryHidden || undefined,
+            discoveryBlockedSites: normalizeBlockedSites(c.discoveryBlockedSites),
             createdAt: Date.now(),
             addresses: c.addresses.map(a => ({
               id: generateId(),

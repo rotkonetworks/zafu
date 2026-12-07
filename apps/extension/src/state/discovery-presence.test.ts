@@ -9,7 +9,11 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { PRESENCE_PAD_TO, presenceEpoch, type PresenceEntry, type RelayTransport } from '@zafu/zid';
 import { createDiscoveryPresence, type PresenceHold } from './discovery-presence';
 import { runDiscoveryForScope, type ContactDiscoveryDeps } from './contact-discovery-service';
-import { computeContactHandle } from './contact-discovery';
+import {
+  computeContactHandle,
+  resolvePresencePolicy,
+  type PresencePolicy,
+} from './contact-discovery';
 import { deriveRelationshipKeys, discoverySecret } from './identity';
 import type { Contact } from './contacts';
 
@@ -76,12 +80,17 @@ const handleOf = (me: string, them: string, app: string, myJ = 0, theirJ = 0) =>
 interface Wallet {
   deps: ContactDiscoveryDeps;
   grants: Set<string>;
-  state: { enabled: boolean; locked: boolean; contacts: Contact[] };
+  state: { enabled: boolean; locked: boolean; contacts: Contact[]; policy: PresencePolicy };
 }
 
 const wallet = (relay: RelayTransport, phrase: string, contacts: Contact[] = []): Wallet => {
   const grants = new Set<string>();
-  const state = { enabled: true, locked: false, contacts };
+  const state = {
+    enabled: true,
+    locked: false,
+    contacts,
+    policy: { visibility: 'friends' } as PresencePolicy,
+  };
   return {
     grants,
     state,
@@ -93,6 +102,7 @@ const wallet = (relay: RelayTransport, phrase: string, contacts: Contact[] = [])
       }),
       locked: async () => state.locked,
       siteAllowed: async origin => grants.has(origin),
+      policy: async () => state.policy,
       contacts: async () => state.contacts,
       identity: async () => ({ mnemonic: phrase, walletId: walletOf(phrase) }),
       transport: () => relay,
@@ -299,5 +309,78 @@ describe('matching', () => {
     const a = wallet(relay, A_PHRASE, [{ id: 'bob', name: 'bob', createdAt: 0, addresses: [] }]);
     a.grants.add(APP);
     expect(await runDiscoveryForScope(APP, a.deps)).toEqual({ contacts: [] });
+  });
+
+  it('gradual online visibility: pinned-only hides unpinned friends and withdraws them immediately', async () => {
+    const relay = new MergingRelay();
+    const aliceContact = { ...contactWith('alice', B_PHRASE, A_PHRASE), groups: ['poker'] };
+    const a = wallet(relay, A_PHRASE, [contactWith('bob', A_PHRASE, B_PHRASE)]);
+    const b = wallet(relay, B_PHRASE, [aliceContact]);
+    a.grants.add(APP);
+    b.grants.add(APP);
+
+    const pb = createDiscoveryPresence(b.deps);
+    await pb.hold(APP, hold());
+    // Initially 'friends': A sees B
+    expect(await runDiscoveryForScope(APP, a.deps)).toEqual({
+      contacts: [expect.objectContaining({ handle: handleOf(A_PHRASE, B_PHRASE, APP) })],
+    });
+
+    // B steps visibility down to 'pinned': alice is NOT pinned -> withdrawn immediately!
+    b.state.policy = { visibility: 'pinned' };
+    await pb.recheck();
+    expect(await runDiscoveryForScope(APP, a.deps)).toEqual({ contacts: [] });
+
+    // B switches to 'groups: [poker]' in the next epoch: alice is in poker -> visible again!
+    vi.advanceTimersByTime(5 * 60 * 1000);
+    b.state.policy = { visibility: 'groups', groups: ['poker'] };
+    await pb.tick();
+    expect(await runDiscoveryForScope(APP, a.deps)).toEqual({
+      contacts: [expect.objectContaining({ handle: handleOf(A_PHRASE, B_PHRASE, APP) })],
+    });
+
+    // B goes 'off' (invisible): withdrawn and hold dropped immediately
+    b.state.policy = { visibility: 'off' };
+    await pb.recheck();
+    expect(pb.live()).toEqual([]);
+    expect(await runDiscoveryForScope(APP, a.deps)).toEqual({ contacts: [] });
+    expect(await runDiscoveryForScope(APP, b.deps)).toMatchObject({ code: 'not_available' });
+  });
+
+  it('resolvePresencePolicy: global off overrides per-site, site override beats global active', () => {
+    expect(resolvePresencePolicy({ visibility: 'off' }, { visibility: 'friends' })).toEqual({
+      visibility: 'off',
+    });
+    expect(resolvePresencePolicy({ visibility: 'friends' }, { visibility: 'pinned' })).toEqual({
+      visibility: 'pinned',
+    });
+    expect(resolvePresencePolicy({ visibility: 'groups', groups: ['poker'] }, undefined)).toEqual({
+      visibility: 'groups',
+      groups: ['poker'],
+    });
+  });
+
+  it('includes siteHandle in discovery results only when the site already introduced that contact', async () => {
+    const relay = new MergingRelay();
+    const bobSiteKey = 'cc'.repeat(32);
+    const a = wallet(relay, A_PHRASE, [
+      {
+        ...contactWith('bob', A_PHRASE, B_PHRASE),
+        introduced: { origin: APP, handle: bobSiteKey, at: 1, name: 'bob' },
+      },
+    ]);
+    const b = wallet(relay, B_PHRASE, [contactWith('alice', B_PHRASE, A_PHRASE)]);
+    a.grants.add(APP);
+    b.grants.add(APP);
+    await createDiscoveryPresence(b.deps).hold(APP, hold());
+
+    expect(await runDiscoveryForScope(APP, a.deps)).toEqual({
+      contacts: [
+        expect.objectContaining({
+          handle: handleOf(A_PHRASE, B_PHRASE, APP),
+          siteHandle: bobSiteKey,
+        }),
+      ],
+    });
   });
 });

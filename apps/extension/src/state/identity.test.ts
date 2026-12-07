@@ -22,9 +22,14 @@ import { bytesToHex } from '@noble/hashes/utils';
 import {
   deriveZidCrossSite,
   deriveZidForSite,
+  deriveZidKaForSite,
   deriveRelationshipKeys,
   discoverySecret,
   pairSecret,
+  resolveZid,
+  resolveZidKeypair,
+  resolveZidKa,
+  signZid,
   DEFAULT_IDENTITY,
 } from './identity';
 
@@ -111,5 +116,49 @@ describe('discovery secret (per relationship)', () => {
     const forBob = deriveRelationshipKeys(TEST_PHRASE, 0, 0);
     const forCarol = deriveRelationshipKeys(TEST_PHRASE, 0, 1);
     expect(forBob.kaPublicKey).not.toBe(forCarol.kaPublicKey);
+  });
+});
+
+describe('resolveZidKeypair and resolveZidKa match signZid across site and cross-site modes', () => {
+  const challenge = new Uint8Array([1, 2, 3, 4]);
+
+  test('default per-site rotation 0 matches deriveZidForSite and deriveZidKaForSite byte-for-byte', () => {
+    const origin = 'https://example.com';
+    const kp = resolveZidKeypair(TEST_PHRASE, origin);
+    const signed = signZid(TEST_PHRASE, origin, challenge);
+    expect(bytesToHex(kp.publicKey)).toBe(signed.publicKey);
+    expect(bytesToHex(kp.publicKey)).toBe(resolveZid(TEST_PHRASE, origin).publicKey);
+    kp.privateKey.fill(0);
+
+    const ka = resolveZidKa(TEST_PHRASE, origin);
+    const legacyKa = deriveZidKaForSite(TEST_PHRASE, DEFAULT_IDENTITY, origin);
+    expect(ka.publicKey).toBe(legacyKa.publicKey);
+    ka.seed.fill(0);
+    legacyKa.seed.fill(0);
+  });
+
+  test('rotated per-site and cross-site preferences agree across sign, pubkey, and ka', () => {
+    const rotPref = { mode: 'site' as const, rotation: 2, identity: DEFAULT_IDENTITY };
+    const rotKp = resolveZidKeypair(TEST_PHRASE, 'https://a.example', rotPref);
+    expect(bytesToHex(rotKp.publicKey)).toBe(
+      signZid(TEST_PHRASE, 'https://a.example', challenge, rotPref).publicKey,
+    );
+    rotKp.privateKey.fill(0);
+
+    const crossPref = { mode: 'cross-site' as const, rotation: 0, identity: DEFAULT_IDENTITY };
+    const crossA = resolveZidKeypair(TEST_PHRASE, 'https://a.example', crossPref);
+    const crossB = resolveZidKeypair(TEST_PHRASE, 'https://b.example', crossPref);
+    expect(bytesToHex(crossA.publicKey)).toBe(bytesToHex(crossB.publicKey));
+    expect(bytesToHex(crossA.publicKey)).toBe(
+      deriveZidCrossSite(TEST_PHRASE, DEFAULT_IDENTITY).publicKey,
+    );
+    crossA.privateKey.fill(0);
+    crossB.privateKey.fill(0);
+
+    const kaA = resolveZidKa(TEST_PHRASE, 'https://a.example', crossPref);
+    const kaB = resolveZidKa(TEST_PHRASE, 'https://b.example', crossPref);
+    expect(kaA.publicKey).toBe(kaB.publicKey);
+    kaA.seed.fill(0);
+    kaB.seed.fill(0);
   });
 });

@@ -40,18 +40,26 @@ describe('decodeLightdInfo', () => {
       blockHeight: 3509311,
       gitCommit: 'v0.10.0-cac9b6748d3f13ba623cf2fc54f05a6dcbbe92d5',
       zcashdSubversion: '/Zebra:6.4.2/',
+      upgradeName: '',
+      upgradeHeight: 0,
+      lightwalletProtocolVersion: '',
     });
   });
 
-  it('skips fields past 15, whose tags are two bytes', () => {
+  it('decodes upgrade fields past 15 and skips unknown higher fields', () => {
     const buf = new Uint8Array([
       ...str(2, 'ECC LightWalletD'),
-      ...str(16, 'NU6.3'),
-      ...num(17, 3428143),
+      ...str(16, 'NU8'),
+      ...num(17, 3700000),
+      ...str(18, '0.4.0'),
+      ...str(20, 'future-field'),
       ...str(4, 'main'),
     ]);
     const info = decodeLightdInfo(buf);
     expect(info.vendor).toBe('ECC LightWalletD');
+    expect(info.upgradeName).toBe('NU8');
+    expect(info.upgradeHeight).toBe(3700000);
+    expect(info.lightwalletProtocolVersion).toBe('0.4.0');
     expect(info.chainName).toBe('main');
   });
 
