@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/wallet.ts",
+    "./bonsai-signing": "./src/bonsai-signing.ts",
     "./airgap-signer": "./src/airgap-signer.ts",
     "./airgap-signer-ui": "./src/airgap-signer-ui.ts",
     "./zigner-signer": "./src/zigner-signer.ts",
