@@ -28,6 +28,7 @@
 - [memo protocol](protocol/memo.md)
 - [message types](protocol/message-types.md)
 - [encrypted messaging](protocol/encrypted-messaging.md)
+- [Bonsai transparent addresses](protocol/bonsai.md)
 
 # Architecture
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { signWithBonsaiBudget } from "./bonsai-signing";
+import { BonsaiCounterLost, restoreBonsaiCount, signWithBonsaiBudget } from "./bonsai-signing";
 
 afterEach(() => {
   globalThis.ZAFU_EXPERIMENTAL_BONSAI = undefined;
@@ -83,7 +83,9 @@ describe("signWithBonsaiBudget", () => {
     expect(order).toEqual(["read", "plan", "write", "write-done", "sign"]);
     expect(issued).toBe(1);
 
-    await expect(signWithBonsaiBudget(input)).rejects.toThrow("budget");
+    await expect(signWithBonsaiBudget(input)).rejects.toThrow(
+      "bonsai signature budget exhausted",
+    );
     expect(order.filter((step) => step === "write")).toHaveLength(1);
     expect(order.filter((step) => step === "sign")).toHaveLength(1);
     expect(issued).toBe(1);
@@ -112,5 +114,52 @@ describe("signWithBonsaiBudget", () => {
       }),
     ).rejects.toThrow("bonsai plan next is not the successor");
     expect(writes).toBe(0);
+  });
+
+  it("does not sign when the counter record is lost", async () => {
+    globalThis.ZAFU_EXPERIMENTAL_BONSAI = true;
+    let writes = 0;
+    await expect(
+      signWithBonsaiBudget({
+        keyId: "key",
+        ceiling: 8,
+        request: null,
+        store: {
+          async read() {
+            throw new BonsaiCounterLost();
+          },
+          async write() {
+            writes += 1;
+          },
+        },
+        plan: () => ({ countUsed: 0, next: 1, budgetWarning: false }),
+        sign() {
+          throw new Error("sign should not run");
+        },
+      }),
+    ).rejects.toBeInstanceOf(BonsaiCounterLost);
+    expect(writes).toBe(0);
+  });
+
+  it("restores a lost counter and never lowers a stored one", async () => {
+    globalThis.ZAFU_EXPERIMENTAL_BONSAI = true;
+    let stored: number | undefined;
+    const store = {
+      async read() {
+        if (stored === undefined) {
+          throw new BonsaiCounterLost();
+        }
+        return stored;
+      },
+      async write(_keyId: string, next: number) {
+        stored = next;
+      },
+    };
+    await expect(restoreBonsaiCount(store, "key", 4)).resolves.toBe(4);
+    expect(stored).toBe(4);
+    await expect(restoreBonsaiCount(store, "key", 2)).resolves.toBe(4);
+    expect(stored).toBe(4);
+    await expect(restoreBonsaiCount(store, "key", 9)).resolves.toBe(9);
+    expect(stored).toBe(9);
   });
 });
