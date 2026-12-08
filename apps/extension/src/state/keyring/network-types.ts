@@ -60,6 +60,7 @@ const WRITTEN_ENCRYPTION: Record<string, EncryptionType> = {
   zcash: 'zcash',
   'zcash-testnet': 'zcash',
   penumbra: 'penumbra',
+  'penumbra2-testnet': 'penumbra',
   // ibc/cosmos - all use same cosmos encryption
   noble: 'cosmos',
   cosmoshub: 'cosmos',

@@ -29,6 +29,8 @@ export enum PopupPath {
   TOOLS = '/tools',
   /** an `ssh2fa login` on this computer, approved on zigner */
   SSH_LOGIN = '/tools/ssh',
+  /** penumbra-2 post-quantum testnet (Ligerito HVZK + WOTS+C + Simplex + ZODA + FROST) */
+  PENUMBRA2_TESTNET = '/tools/penumbra2-testnet',
   SETTINGS = '/settings',
 
   // Subscribe

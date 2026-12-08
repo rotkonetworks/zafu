@@ -109,6 +109,12 @@ export const ToolsPage = () => {
       path: PopupPath.SSH_LOGIN,
     },
     {
+      icon: 'i-ph-shield-check',
+      label: 'penumbra 2 testnet',
+      desc: 'pq ligerito · simplex · frost',
+      path: PopupPath.PENUMBRA2_TESTNET,
+    },
+    {
       icon: 'i-ph-plug',
       label: 'connected sites',
       desc: '',

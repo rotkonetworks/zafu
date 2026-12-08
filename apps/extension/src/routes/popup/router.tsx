@@ -130,6 +130,10 @@ export const popupRoutes: RouteObject[] = [
             ...screen('sshLogin'),
           },
           {
+            path: PopupPath.PENUMBRA2_TESTNET,
+            ...screen('penumbra2Testnet'),
+          },
+          {
             path: PopupPath.SETTINGS,
             ...screen('settings'),
             children: settingsRoutes,
