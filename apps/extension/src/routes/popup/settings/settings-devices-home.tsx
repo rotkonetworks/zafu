@@ -45,6 +45,7 @@ const NetworksRow = () => {
           {[
             ...getTopLevelNetworks(),
             ...(enabled.includes('zcash') ? getSubnetworks('zcash') : []),
+            ...(enabled.includes('penumbra') ? getSubnetworks('penumbra') : []),
           ].map(n => (
             <Row
               key={n}

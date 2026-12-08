@@ -24,6 +24,7 @@ export const NETWORK_BLURB: Partial<Record<string, string>> = {
   zcash: 'encrypted money',
   'zcash-testnet': 'coins have no value',
   penumbra: 'private defi',
+  'penumbra2-testnet': 'pq simplex · local testnet',
 };
 
 export const NetworkSheet = ({
@@ -41,6 +42,10 @@ export const NetworkSheet = ({
 
   const pick = (n: (typeof enabledNetworks)[number]) => {
     onOpenChange(false);
+    if (n === 'penumbra2-testnet') {
+      navigate(PopupPath.PENUMBRA2_TESTNET);
+      return;
+    }
     if (n !== activeNetwork) {
       void setActiveNetwork(n);
       // always land on home - the previous sub-page may not exist on the
@@ -52,12 +57,16 @@ export const NetworkSheet = ({
   const turnOn = async (n: (typeof enabledNetworks)[number]) => {
     await enable(n);
     onOpenChange(false);
+    if (n === 'penumbra2-testnet') {
+      navigate(PopupPath.PENUMBRA2_TESTNET);
+      return;
+    }
     navigate(PopupPath.INDEX);
   };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title='networks' className='gap-0 px-3 pb-4'>
-      {getTopLevelNetworks().map(n => {
+      {[...getTopLevelNetworks(), 'penumbra2-testnet' as const].map(n => {
         const info = getNetwork(n);
         const enabled = enabledNetworks.includes(n);
         const active = activeNetwork === n;

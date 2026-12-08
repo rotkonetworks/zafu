@@ -52,6 +52,14 @@ export const PENUMBRA_MAINNET_ENDPOINTS: readonly PenumbraEndpointPreset[] = [
     isDefault: true,
   },
 
+  // ── penumbra 2 local simplex testnet (pd simplex-start) ──
+  {
+    id: 'penumbra2-local',
+    label: 'penumbra 2 testnet (local 127.0.0.1:18080)',
+    url: 'http://127.0.0.1:18080',
+    region: 'community',
+  },
+
   // ── community-run rpcs (mirrors the bundled @penumbrafi/registry) ──
   {
     id: 'radiantcommons',
