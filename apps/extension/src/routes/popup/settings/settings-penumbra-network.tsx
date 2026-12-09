@@ -9,8 +9,10 @@ import { useStore } from '../../../state';
 import { selectEnabledNetworks, type NetworkType } from '../../../state/keyring';
 import { useDisableNetwork, useEnableNetwork } from '../../../hooks/enable-network';
 import { usePenumbraTotalIn } from '../../../hooks/penumbra-total-in';
-import { getRegistryEndpoints } from '../../../config/penumbra-endpoints';
-import { getSubnetworks } from '../../../config/networks';
+import { getRegistryEndpoints, PENUMBRA_MAINNET_ENDPOINTS } from '../../../config/penumbra-endpoints';
+import { getActiveIbcSubnetworks } from '../../../config/networks';
+import { IS_BETA_BUILD } from '../../../config/feature-flags';
+import { usePopupNav } from '../../../utils/navigate';
 import { probeAllPenumbra } from '../../../state/keyring/penumbra-endpoint-latency';
 import { hostOf } from '../../../net/destination';
 import { getClearCacheStepLabel, type ClearCacheProgress } from '../../../message/services';
@@ -26,7 +28,12 @@ import { RpcPoolSheet } from './transparent-chain-endpoints';
 const PRESETS = getRegistryEndpoints();
 /** a penumbra ibc chain: a network zafu can turn on, with a cosmos chain config */
 type Chain = Extract<CosmosChainId, NetworkType>;
-const CHAINS = getSubnetworks('penumbra');
+const CHAINS = getActiveIbcSubnetworks('penumbra') as Chain[];
+const TESTNET_ENDPOINT =
+  PENUMBRA_MAINNET_ENDPOINTS.find(p => p.id === 'penumbra2-local')?.url ??
+  'http://127.0.0.1:18080';
+const MAINNET_ENDPOINT =
+  PENUMBRA_MAINNET_ENDPOINTS.find(p => p.isDefault)?.url ?? 'https://penumbra.rotko.net';
 
 const speedTest = async () => {
   const results = await probeAllPenumbra(PRESETS);
@@ -69,10 +76,12 @@ const ChainSheet = ({ id, onClose }: { id: Chain; onClose: () => void }) => {
 /** penumbra network screen (SetPenumbraNet.dc.html): node, ibc chains, turn off */
 export const SettingsPenumbraNetwork = () => {
   const [params] = useSearchParams();
+  const navigate = usePopupNav();
   const [open, setOpen] = useState<Open>(() => openFrom(params));
   const enabled = useStore(selectEnabledNetworks);
   const endpoint = useStore(s => s.networks.networks.penumbra.endpoint) ?? '';
   const setEndpoint = useStore(s => s.networks.setNetworkEndpoint);
+  const isTestnet = endpoint.replace(/\/$/, '') === TESTNET_ENDPOINT;
   const { totalIn, setTotalIn } = usePenumbraTotalIn();
   const keepSyncing = useStore(s => s.privacy.settings.keepPenumbraSyncing);
   const checkDeposits = useStore(s => s.privacy.settings.enableTransparentBalances);
@@ -121,6 +130,24 @@ export const SettingsPenumbraNetwork = () => {
           </StatusSlot>
         )}
         <RowGroup>
+          {IS_BETA_BUILD && (
+            <Row
+              type='toggle'
+              label='penumbra testnet'
+              description='connect to penumbra 2 simplex testnet (127.0.0.1:18080)'
+              checked={isTestnet}
+              onChange={on => void setEndpoint('penumbra', on ? TESTNET_ENDPOINT : MAINNET_ENDPOINT)}
+              {...explainProps('network.penumbraTestnet')}
+            />
+          )}
+          {IS_BETA_BUILD && (
+            <Row
+              type='screen'
+              label='penumbra 2 pq testnet wallet'
+              description='embedded ligerito hvzk + wots+c testnet wallet'
+              onPress={() => navigate(PopupPath.PENUMBRA2_TESTNET)}
+            />
+          )}
           <Row
             type='value'
             label='node'

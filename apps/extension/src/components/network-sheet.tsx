@@ -17,6 +17,7 @@ import {
 } from '../state/keyring';
 import { useEnableNetwork } from '../hooks/enable-network';
 import { getNetwork, getTopLevelNetworks } from '../config/networks';
+import { IS_BETA_BUILD } from '../config/feature-flags';
 import { PopupPath } from '../routes/popup/paths';
 
 /** one line per network, so the pools read apart at a glance */
@@ -66,7 +67,8 @@ export const NetworkSheet = ({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title='networks' className='gap-0 px-3 pb-4'>
-      {[...getTopLevelNetworks(), 'penumbra2-testnet' as const].map(n => {
+      {[...getTopLevelNetworks(), ...(IS_BETA_BUILD ? (['penumbra2-testnet'] as const) : [])].map(
+        n => {
         const info = getNetwork(n);
         const enabled = enabledNetworks.includes(n);
         const active = activeNetwork === n;

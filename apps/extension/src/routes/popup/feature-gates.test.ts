@@ -42,13 +42,15 @@ const WRITTEN_SETS: Partial<Record<NetworkType, FeatureKey[]>> = {
   // testnet coins have no value: nothing to swap or vote with
   'zcash-testnet': ['inbox', 'multisig', 'zcash'],
   penumbra: ['stake', 'swap', 'vote', 'inbox', 'cosmos'],
+  'penumbra2-testnet': ['swap', 'multisig'],
   ethereum: [],
   bitcoin: [],
 };
-/** every penumbra subnetwork, written out or from the registry, is a cosmos surface only */
-const isSubnetwork = (n: NetworkType) => NETWORKS[n]?.parent === 'penumbra';
+/** every penumbra IBC subnetwork, written out or from the registry, is a cosmos surface only */
+const isIbcSubnetwork = (n: NetworkType) =>
+  NETWORKS[n]?.parent === 'penumbra' && n !== 'penumbra2-testnet';
 const EXPECTED_SETS: Record<NetworkType, FeatureKey[]> = Object.fromEntries(
-  NETWORK_IDS.map(n => [n, WRITTEN_SETS[n] ?? (isSubnetwork(n) ? ['cosmos'] : [])]),
+  NETWORK_IDS.map(n => [n, WRITTEN_SETS[n] ?? (isIbcSubnetwork(n) ? ['cosmos'] : [])]),
 );
 
 describe('NETWORKS features match the original literal gates', () => {
@@ -65,14 +67,17 @@ describe('NETWORKS features match the original literal gates', () => {
 
   it.each(NETWORK_IDS)('%s: each flag equals its original literal predicate', network => {
     // transcribed literal checks from the migrated sites; zcash testnet is zcash
-    // without a price
+    // without a price; penumbra2-testnet exposes swap + quantum-recoverable multisig
     const zcash = network === 'zcash' || network === 'zcash-testnet';
-    expect(hasFeature(network, 'multisig')).toBe(zcash);
+    const penumbra2 = network === 'penumbra2-testnet';
+    expect(hasFeature(network, 'multisig')).toBe(zcash || penumbra2);
     expect(hasFeature(network, 'stake')).toBe(network === 'penumbra');
     expect(hasFeature(network, 'vote')).toBe(network === 'zcash' || network === 'penumbra');
-    expect(hasFeature(network, 'swap')).toBe(network === 'zcash' || network === 'penumbra');
+    expect(hasFeature(network, 'swap')).toBe(
+      network === 'zcash' || network === 'penumbra' || penumbra2,
+    );
     expect(hasFeature(network, 'inbox')).toBe(zcash || network === 'penumbra');
-    expect(hasFeature(network, 'cosmos')).toBe(isSubnetwork(network) || network === 'penumbra');
+    expect(hasFeature(network, 'cosmos')).toBe(isIbcSubnetwork(network) || network === 'penumbra');
     expect(hasFeature(network, 'zcash')).toBe(zcash);
   });
 });

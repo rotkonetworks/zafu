@@ -207,6 +207,16 @@ export const SETTINGS_EXPLAIN = {
     on: 'zafu shows your penumbra balance and syncs it from your chosen node',
     off: 'penumbra is hidden everywhere in zafu; your keys are untouched and nothing is asked of any penumbra node',
   },
+  'network.penumbra2-testnetEnable': {
+    blurb: 'penumbra 2 post-quantum testnet, to try simplex bft, ligerito zk proofs, and cross-chain testnet vaults.',
+    on: 'zafu enables the penumbra 2 testnet wallet and connects to the local or remote pq testnet node; mainnet stays untouched',
+    off: 'penumbra 2 testnet is hidden and never contacted',
+  },
+  'network.penumbraTestnet': {
+    blurb: 'switches your penumbra grpc endpoint between mainnet and the local penumbra 2 simplex testnet.',
+    on: 'zafu points penumbra at http://127.0.0.1:18080 (penumbra 2 simplex testnet)',
+    off: 'zafu uses the default penumbra mainnet node (penumbra.rotko.net)',
+  },
   'appearance.theme': {
     blurb: 'the color scheme zafu draws itself in.',
     states: [

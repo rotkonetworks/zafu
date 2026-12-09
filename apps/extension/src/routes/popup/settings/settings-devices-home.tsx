@@ -41,11 +41,11 @@ const NetworksRow = () => {
       />
       <Sheet open={open} onOpenChange={setOpen} title='networks'>
         <RowGroup>
-          {/* zcash testnet has its own switch, shown while zcash is on */}
+          {/* zcash testnet and (in beta) penumbra 2 testnet have their own switches */}
           {[
             ...getTopLevelNetworks(),
             ...(enabled.includes('zcash') ? getSubnetworks('zcash') : []),
-            ...(enabled.includes('penumbra') ? getSubnetworks('penumbra') : []),
+            ...(IS_BETA_BUILD ? (['penumbra2-testnet'] as const) : []),
           ].map(n => (
             <Row
               key={n}
