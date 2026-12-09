@@ -55,8 +55,8 @@ export const PENUMBRA_MAINNET_ENDPOINTS: readonly PenumbraEndpointPreset[] = [
   // ── penumbra 2 simplex testnet (rotko bkk07 + local) ──
   {
     id: 'penumbra2-rotko',
-    label: 'penumbra 2 testnet (rotko bkk07)',
-    url: 'https://bkk07.rotko.net',
+    label: 'penumbra 2 testnet (penumbra2.rotko.net)',
+    url: 'https://penumbra2.rotko.net',
     region: 'default',
   },
   {

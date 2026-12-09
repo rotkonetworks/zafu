@@ -214,7 +214,7 @@ export const SETTINGS_EXPLAIN = {
   },
   'network.penumbraTestnet': {
     blurb: 'switches your penumbra grpc endpoint between mainnet and the penumbra 2 simplex testnet.',
-    on: 'zafu points penumbra at https://bkk07.rotko.net (penumbra 2 simplex testnet)',
+    on: 'zafu points penumbra at https://penumbra2.rotko.net (penumbra 2 simplex testnet)',
     off: 'zafu uses the default penumbra mainnet node (penumbra.rotko.net)',
   },
   'appearance.theme': {
