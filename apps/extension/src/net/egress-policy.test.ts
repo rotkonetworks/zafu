@@ -127,6 +127,21 @@ describe('the required endpoint follows settings', () => {
     expect(outcome(on, 'https://zcash.rotko.net/x')).toBe('allow');
   });
 
+  it('reaches the testnet node for a cold wallet holding a testnet key, and only then', () => {
+    const tip = 'https://tzcash.rotko.net/zidecar.v1.Zidecar/GetTip';
+    const vault = (insensitive: object) => ({ type: 'zigner-zafu', insensitive });
+    // a mainnet zigner wallet opens nothing new
+    expect(outcome({ ...ZCASH_ONLY, vaults: [vault({ zid: 'a' })] }, tip)).toBe('network-off');
+    // a testnet one reaches its node without moving the seed wallet's network
+    const withTestnet = { ...ZCASH_ONLY, vaults: [vault({ zid: 'a', zcashTestnet: true })] };
+    expect(outcome(withTestnet, tip)).toBe('allow');
+    expect(withTestnet.enabledNetworks).not.toContain('zcash-testnet');
+    // a value that is not exactly true opens nothing
+    expect(outcome({ ...ZCASH_ONLY, vaults: [vault({ zcashTestnet: 'yes' })] }, tip)).toBe(
+      'network-off',
+    );
+  });
+
   it('resolves penumbra like the wallet does: picked node, then the legacy key, then the default', () => {
     const on = { enabledNetworks: ['penumbra'] };
     expect(outcome(on, 'https://penumbra.rotko.net/x')).toBe('allow');
