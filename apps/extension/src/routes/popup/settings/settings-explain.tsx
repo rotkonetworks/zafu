@@ -213,8 +213,8 @@ export const SETTINGS_EXPLAIN = {
     off: 'penumbra 2 testnet is hidden and never contacted',
   },
   'network.penumbraTestnet': {
-    blurb: 'switches your penumbra grpc endpoint between mainnet and the local penumbra 2 simplex testnet.',
-    on: 'zafu points penumbra at http://127.0.0.1:18080 (penumbra 2 simplex testnet)',
+    blurb: 'switches your penumbra grpc endpoint between mainnet and the penumbra 2 simplex testnet.',
+    on: 'zafu points penumbra at https://bkk07.rotko.net (penumbra 2 simplex testnet)',
     off: 'zafu uses the default penumbra mainnet node (penumbra.rotko.net)',
   },
   'appearance.theme': {

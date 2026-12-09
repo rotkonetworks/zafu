@@ -30,8 +30,8 @@ const PRESETS = getRegistryEndpoints();
 type Chain = Extract<CosmosChainId, NetworkType>;
 const CHAINS = getActiveIbcSubnetworks('penumbra') as Chain[];
 const TESTNET_ENDPOINT =
-  PENUMBRA_MAINNET_ENDPOINTS.find(p => p.id === 'penumbra2-local')?.url ??
-  'http://127.0.0.1:18080';
+  PENUMBRA_MAINNET_ENDPOINTS.find(p => p.id === 'penumbra2-rotko')?.url ??
+  'https://bkk07.rotko.net';
 const MAINNET_ENDPOINT =
   PENUMBRA_MAINNET_ENDPOINTS.find(p => p.isDefault)?.url ?? 'https://penumbra.rotko.net';
 
@@ -134,7 +134,7 @@ export const SettingsPenumbraNetwork = () => {
             <Row
               type='toggle'
               label='penumbra testnet'
-              description='connect to penumbra 2 simplex testnet (127.0.0.1:18080)'
+              description='connect to penumbra 2 simplex testnet (bkk07.rotko.net)'
               checked={isTestnet}
               onChange={on => void setEndpoint('penumbra', on ? TESTNET_ENDPOINT : MAINNET_ENDPOINT)}
               {...explainProps('network.penumbraTestnet')}
