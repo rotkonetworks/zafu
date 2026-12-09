@@ -22,14 +22,19 @@ import type { EncryptedVault, ZignerZafuImport } from './types';
 import { buildZignerVault, zignerSupportedNetworks } from './vault-ops';
 import { createZignerWalletEntries } from './wallet-entries';
 
+/** a zcash viewing key for testnet; penumbra and cosmos codes are mainnet only */
+const onTestnet = (data: ZignerZafuImport): boolean => !!data.viewingKey?.startsWith('uviewtest');
+
 /**
  * The vault a zigner import joins instead of becoming a second wallet: the
- * same device and account (by ZID), or a watch-only vault holding the same
- * zcash key, which a signer for that key turns into a signing wallet.
+ * same device and account (by ZID) on the same network, or a watch-only
+ * vault holding the same zcash key, which a signer for that key turns into a
+ * signing wallet. One seed has the same ZID on testnet, so a testnet code is
+ * its own wallet: test coins never sit in a wallet beside real ones.
  */
 export const mergeTargetFor = (
   vaults: EncryptedVault[],
-  zcashWallets: readonly { vaultId?: string; orchardFvk?: string }[],
+  zcashWallets: readonly { vaultId?: string; orchardFvk?: string; mainnet?: boolean }[],
   data: ZignerZafuImport,
 ): EncryptedVault | undefined =>
   (data.zidPublicKey
@@ -37,7 +42,8 @@ export const mergeTargetFor = (
         v =>
           v.type === 'zigner-zafu' &&
           v.insensitive['zid'] === data.zidPublicKey &&
-          v.insensitive['accountIndex'] === data.accountIndex,
+          v.insensitive['accountIndex'] === data.accountIndex &&
+          zcashWallets.some(w => w.vaultId === v.id && w.mainnet === false) === onTestnet(data),
       )
     : undefined) ??
   (data.viewingKey && data.coldSignerType !== 'viewing-key'

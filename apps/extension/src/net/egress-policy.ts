@@ -106,7 +106,7 @@ export interface EgressInputs {
   /** a pre-seal plaintext list; only `multisig.relayUrl` is read */
   zcashWallets?: { multisig?: { relayUrl?: unknown } }[];
   /** only a frost-multisig vault's plaintext `insensitive.relayUrl` is read */
-  vaults?: { type?: unknown; insensitive?: { relayUrl?: unknown } }[];
+  vaults?: { type?: unknown; insensitive?: { relayUrl?: unknown; zcashTestnet?: unknown } }[];
   /** the people relay's default and the other relays the person allowed */
   peopleRelay?: PeopleRelaySetting;
   /** what each zcash node said it is, by `backendKey` */
@@ -132,7 +132,12 @@ const nymActive = (i: EgressInputs): boolean =>
  *  - `configured`: the user added it themselves, so it is on until blocked.
  */
 export type DestinationKind =
-  | { kind: 'network'; networks: readonly string[] }
+  | {
+      kind: 'network';
+      networks: readonly string[];
+      /** on without the network too: a wallet that needs it on its own */
+      alsoFor?: (i: EgressInputs) => boolean;
+    }
   | { kind: 'optional'; setting?: (i: EgressInputs) => boolean }
   | { kind: 'configured' };
 
@@ -489,7 +494,12 @@ export const DESTINATIONS: DestinationSpec[] = [
     id: 'zcash-testnet',
     label: 'zcash testnet light client',
     purpose: 'chain-rpc',
-    gate: { kind: 'network', networks: ['zcash-testnet'] },
+    gate: {
+      kind: 'network',
+      networks: ['zcash-testnet'],
+      // a cold wallet holding a testnet key syncs there whatever the seed wallet does
+      alsoFor: i => list(i.vaults).some(v => v?.insensitive?.zcashTestnet === true),
+    },
     urls: () => [ZCASH_TESTNET_ENDPOINT],
     // the same sends and lookups as zcash, so the same nym rows
     family: 'zcash',
@@ -775,7 +785,7 @@ const stateOf = (spec: DestinationSpec, i: EgressInputs): { on: boolean; why: De
     return { on: true, why: 'configured' };
   }
   if (gate.kind === 'network') {
-    const enabled = gate.networks.some(n => i.enabledNetworks?.includes(n));
+    const enabled = gate.networks.some(n => i.enabledNetworks?.includes(n)) || !!gate.alsoFor?.(i);
     return enabled ? { on: true, why: 'network' } : { on: false, why: 'network-off' };
   }
   return gate.setting?.(i) ? { on: true, why: 'setting' } : { on: false, why: 'default-off' };

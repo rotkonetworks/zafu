@@ -568,7 +568,8 @@ export const createKeyRingSlice =
         const existingVaults = ((await local.get('vaults')) ?? []) as EncryptedVault[];
         const mergeTarget = mergeTargetFor(
           existingVaults,
-          data.viewingKey ? ((await local.get('zcashWallets')) ?? []) : [],
+          // every code: the join rule keeps testnet and mainnet wallets apart
+          (await local.get('zcashWallets')) ?? [],
           data,
         );
         if (mergeTarget) {
@@ -637,7 +638,8 @@ export const createKeyRingSlice =
         // device = one wallet" across network imports.
         const mergeTarget = mergeTargetFor(
           existingVaults,
-          data.viewingKey ? ((await local.get('zcashWallets')) ?? []) : [],
+          // every code: the join rule keeps testnet and mainnet wallets apart
+          (await local.get('zcashWallets')) ?? [],
           data,
         );
         if (mergeTarget) {

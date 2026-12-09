@@ -35,3 +35,36 @@ describe('mergeTargetFor: a code joins a wallet only by proof of the same seed',
     );
   });
 });
+
+// one seed has the same ZID on testnet: a testnet code is a wallet of its own
+describe('mergeTargetFor: testnet and mainnet stay apart', () => {
+  const vaults = [vault('main', 'zid-a'), vault('test', 'zid-a')];
+  const wallets = [
+    { vaultId: 'main', orchardFvk: 'uview1main', mainnet: true },
+    { vaultId: 'test', orchardFvk: 'uviewtest1test', mainnet: false },
+  ];
+  const code = (viewingKey?: string) =>
+    ({ zidPublicKey: 'zid-a', accountIndex: 0, ...(viewingKey ? { viewingKey } : {}) }) as never;
+
+  it('a testnet code joins only the testnet wallet', () => {
+    expect(mergeTargetFor(vaults, wallets, code('uviewtest1other'))?.id).toBe('test');
+    expect(mergeTargetFor([vaults[0]!], wallets, code('uviewtest1other'))).toBe(undefined);
+  });
+
+  it('a mainnet or penumbra code never joins the testnet wallet', () => {
+    expect(mergeTargetFor([vaults[1]!], wallets, code('uview1other'))).toBe(undefined);
+    expect(mergeTargetFor([vaults[1]!], wallets, code())).toBe(undefined);
+    expect(mergeTargetFor(vaults, wallets, code('uview1other'))?.id).toBe('main');
+  });
+});
+
+describe('a testnet code is marked on its vault', () => {
+  it('flags a testnet viewing key, never a mainnet one', async () => {
+    const { buildZignerVault } = await import('./vault-ops');
+    const build = (viewingKey: string) =>
+      buildZignerVault('v', 'n', '', { viewingKey, accountIndex: 0, deviceId: 'd' }, ['zcash'])
+        .insensitive;
+    expect(build('uviewtest1abc')['zcashTestnet']).toBe(true);
+    expect(build('uview1abc')['zcashTestnet']).toBeUndefined();
+  });
+});
