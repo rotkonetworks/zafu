@@ -30,21 +30,19 @@ import {
 /**
  * Recognize the ConnectRPC error you get when the MessagePort to the
  * service worker has been closed - happens when Chrome recycles the SW
- * (~30s idle) or while the popup is being torn down. This is benign;
- * the next block gets a fresh port and will retry, so we don't want
- * to surface it as an error.
+ * (~30s idle), while the popup is being torn down, or when zafu is reloaded
+ * or updated under an open page ("Stream source disconnected", "Extension
+ * context invalidated"). This is benign; the next block gets a fresh port
+ * and will retry, so we don't want to surface it as an error.
  */
-function isTransientPortClosure(err: unknown): boolean {
+const TRANSIENT_PORT =
+  /\[unavailable\]|\[aborted\]|connection closed|port closed|stream source disconnected|extension context invalidated/i;
+
+export function isTransientPortClosure(err: unknown): boolean {
   if (!err || typeof err !== 'object') {
     return false;
   }
-  const msg = String((err as { message?: unknown }).message ?? '');
-  return (
-    msg.includes('[unavailable]') ||
-    msg.includes('Connection closed') ||
-    msg.includes('port closed') ||
-    msg.includes('extension context invalidated')
-  );
+  return TRANSIENT_PORT.test(String((err as { message?: unknown }).message ?? ''));
 }
 
 /** build and broadcast one claim transaction; 'transient' when the worker went away */

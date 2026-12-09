@@ -509,7 +509,10 @@ export const openTrees = async (
         warn(`${pool} note tree disagrees with the server's subtree roots`);
         throw e;
       }
-      warn(`${pool} subtree roots unavailable: ${errText(e)}`);
+      // a sync cancelled under it (a restart, a wallet switch) is not a failure
+      if (!/abort/i.test(errText(e))) {
+        warn(`${pool} subtree roots unavailable: ${errText(e)}`);
+      }
     }
   };
   /**
