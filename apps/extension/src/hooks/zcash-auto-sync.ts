@@ -39,6 +39,9 @@ import { isMempoolWatchEnabled } from '../services/mempool-watch/strategy';
  */
 const nodeUnclassified = () => !useStore.getState().networks.networks.zcash.backendDetected;
 
+/** blocks before the tip a wallet with no birthday starts from: covers a reorg */
+export const BIRTHDAY_MARGIN = 100;
+
 /** resolve wallet birthday height from storage or chain tip.
  *  never returns below orchard activation - no point scanning pre-orchard blocks. */
 export async function resolveBirthday(
@@ -53,10 +56,11 @@ export async function resolveBirthday(
   if (stored[birthdayKey] && typeof stored[birthdayKey] === 'number') {
     return Math.max(floor, stored[birthdayKey]);
   }
-  // no birthday set - default to near chain tip (new wallet = recent)
+  // no birthday set: a wallet made just now has nothing older to find, so it
+  // starts at the tip (less a few blocks for a reorg), not thousands back
   try {
     const tip = await zcashClient(zidecarUrl, backend).getTip();
-    const height = Math.floor(Math.max(floor, tip.height - 100) / 10000) * 10000;
+    const height = Math.max(floor, tip.height - BIRTHDAY_MARGIN);
     await chrome.storage.local.set({ [birthdayKey]: height });
     return height;
   } catch {
