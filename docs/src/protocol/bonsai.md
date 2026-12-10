@@ -1,8 +1,8 @@
 # Bonsai transparent addresses
 
-ZPQ-B2SB-160 (`zpq-blake2-160` 0.4.0-rc.1) is research code. It has no security proof and no outside review. Do not protect anything of value with it.
+ZPQ-B2SB-160 (`zpq-blake2-160` on GitHub main, 0.4.0-rc.2) is research code. It has no security proof and no outside review. Do not protect anything of value with it. Main derives different signing secrets from the same inputs. A verifier that still checks crates.io 0.4.0-rc.1 will reject those signatures.
 
-The experimental flag stays off unless a build sets it. This page is the hot-wallet half of a transparent Bonsai payment: the unified address, the receive check, and the signature counter. The airgap signer produces the 40-byte public key and the signature. This package does not implement the signature scheme.
+The experimental flag stays off unless a build sets it. This page is the hot-wallet half of a transparent Bonsai payment: the unified address, the receive check, the signature counter, and the airgap that carries the signature. The cold signer produces the 40-byte public key and the signature. This package does not implement the signature scheme.
 
 ## Address
 
@@ -11,6 +11,10 @@ Provisional ZIP 316 typecode `0x04` carries a format-0 receiver. The data is 33 
 `bonsaiReceiverOf` returns those 33 bytes, including a scheme this wallet does not spend. It rejects a second PQ receiver, a P2PKH, P2SH, or Sapling receiver, and an unknown MUST-understand metadata item. Expiry items `0xE0` (4 bytes) and `0xE1` (8 bytes) stay. `bonsaiOutputPays` is true only for format 0 and this key's scheme and commitment.
 
 The worked-example commitment is `28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e`.
+
+## Airgap
+
+The signature does not fit in one QR code. The signer shifts a BC-UR fountain, type `ur:zcash-pq-sig`, one part every few hundred milliseconds. This wallet reassembles those parts and unwraps the CBOR byte string back into the bare signatures (7812 bytes each, PQ-input order). Fragments are 200 bytes with 1.3× redundancy, the same fountain a signed PCZT uses. The animated display defaults to 300 ms per frame and stays inside 60–700 ms. One signature is 52 parts at that size.
 
 ## Counter
 

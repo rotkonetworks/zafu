@@ -150,6 +150,13 @@ function parseUr(trimmed: string): ConnectCodeResult {
     }
   }
 
+  if (urType === 'zcash-pq-sig') {
+    return err(
+      'signing-request',
+      'this looks like a bonsai signature, not a connect code. please show the connect code instead.',
+    );
+  }
+
   if (urType === 'zcash-pczt' || urType === 'zid-response') {
     return err(
       'signing-request',

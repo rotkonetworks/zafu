@@ -217,7 +217,7 @@ export default ({
     BUILD_COMMIT: JSON.stringify(gitCommit),
     BUILD_DATE: JSON.stringify(gitDate),
     'process.env.NEAR_1CLICK_JWT': JSON.stringify(NEAR_1CLICK_JWT),
-    'globalThis.ZAFU_EXPERIMENTAL_BONSAI': JSON.stringify(process.env.ZAFU_EXPERIMENTAL_BONSAI === '1'),
+    'globalThis.ZAFU_EXPERIMENTAL_BONSAI': JSON.stringify(process.env['ZAFU_EXPERIMENTAL_BONSAI'] === '1'),
     "process.env['NEAR_1CLICK_JWT']": JSON.stringify(NEAR_1CLICK_JWT),
   });
 
