@@ -46,21 +46,21 @@ function exclusive<T>(run: () => Promise<T>): Promise<T> {
 
 function checkBudget(issued: number, ceiling: number): void {
   if (!Number.isSafeInteger(issued) || issued < 0) {
-    throw new Error("bonsai counter");
+    throw new Error('bonsai counter');
   }
   if (!Number.isSafeInteger(ceiling) || ceiling < 1 || ceiling > HARD_STOP) {
-    throw new Error("bonsai ceiling must be 1..=2^20");
+    throw new Error('bonsai ceiling must be 1..=2^20');
   }
   if (issued >= ceiling) {
-    throw new Error("bonsai signature budget exhausted");
+    throw new Error('bonsai signature budget exhausted');
   }
 }
 
 /** The count record is gone after the key was created. Returning 0 would reuse a one-time index. */
 export class BonsaiCounterLost extends Error {
   constructor() {
-    super("bonsai counter file is missing");
-    this.name = "BonsaiCounterLost";
+    super('bonsai counter file is missing');
+    this.name = 'BonsaiCounterLost';
   }
 }
 
@@ -76,10 +76,10 @@ export async function restoreBonsaiCount(
   floor: number,
 ): Promise<number> {
   if (!bonsaiEnabled()) {
-    throw new Error("experimental bonsai is off");
+    throw new Error('experimental bonsai is off');
   }
   if (!Number.isSafeInteger(floor) || floor < 0 || floor > HARD_STOP) {
-    throw new Error("bonsai restore floor");
+    throw new Error('bonsai restore floor');
   }
   return exclusive(async () => {
     let current: number | undefined;
@@ -91,7 +91,7 @@ export async function restoreBonsaiCount(
       }
     }
     if (current !== undefined && !Number.isSafeInteger(current)) {
-      throw new Error("bonsai counter");
+      throw new Error('bonsai counter');
     }
     const next = current === undefined ? floor : Math.max(current, floor);
     if (current !== next) {
@@ -110,14 +110,14 @@ export async function signWithBonsaiBudget<Request, Signed>(
   input: BonsaiSigningInput<Request, Signed>,
 ): Promise<Signed> {
   if (!bonsaiEnabled()) {
-    throw new Error("experimental bonsai is off");
+    throw new Error('experimental bonsai is off');
   }
   return exclusive(async () => {
     const issued = await input.store.read(input.keyId);
     checkBudget(issued, input.ceiling);
     const planned = await input.plan(issued, input.ceiling);
     if (planned.next !== issued + 1) {
-      throw new Error("bonsai plan next is not the successor");
+      throw new Error('bonsai plan next is not the successor');
     }
     await input.store.write(input.keyId, planned.next);
     return input.sign({
