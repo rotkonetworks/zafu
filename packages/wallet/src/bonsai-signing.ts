@@ -1,7 +1,3 @@
-declare global {
-  var ZAFU_EXPERIMENTAL_BONSAI: boolean | undefined;
-}
-
 export interface BonsaiCountStore {
   read(keyId: string): Promise<number>;
   write(keyId: string, next: number): Promise<void>;
@@ -28,10 +24,6 @@ export interface BonsaiSigningInput<Request, Signed> {
 }
 
 const HARD_STOP = 2 ** 20;
-
-function bonsaiEnabled(): boolean {
-  return globalThis.ZAFU_EXPERIMENTAL_BONSAI === true;
-}
 
 let turn: Promise<void> = Promise.resolve();
 
@@ -75,9 +67,6 @@ export async function restoreBonsaiCount(
   keyId: string,
   floor: number,
 ): Promise<number> {
-  if (!bonsaiEnabled()) {
-    throw new Error('experimental bonsai is off');
-  }
   if (!Number.isSafeInteger(floor) || floor < 0 || floor > HARD_STOP) {
     throw new Error('bonsai restore floor');
   }
@@ -103,15 +92,12 @@ export async function restoreBonsaiCount(
 
 /**
  * Persist the next signature count, then sign once.
- * The flag is off unless the extension build set it. The request is opaque
- * to this function; the injected signer decides what it signs.
+ * This is the NU8 testnet transparent spend. The request is opaque to this
+ * function; the injected signer decides what it signs.
  */
 export async function signWithBonsaiBudget<Request, Signed>(
   input: BonsaiSigningInput<Request, Signed>,
 ): Promise<Signed> {
-  if (!bonsaiEnabled()) {
-    throw new Error('experimental bonsai is off');
-  }
   return exclusive(async () => {
     const issued = await input.store.read(input.keyId);
     checkBudget(issued, input.ceiling);

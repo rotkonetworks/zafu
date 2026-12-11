@@ -2,7 +2,7 @@
 
 ZPQ-B2SB-160 (`zpq-blake2-160` on GitHub main, 0.4.0-rc.2) is research code. It has no security proof and no outside review. Do not protect anything of value with it. Main derives different signing secrets from the same inputs. A verifier that still checks crates.io 0.4.0-rc.1 will reject those signatures.
 
-The experimental flag stays off unless a build sets it. This page is the hot-wallet half of a transparent Bonsai payment: the unified address, the receive check, the signature counter, and the airgap that carries the signature. The cold signer produces the 40-byte public key and the signature. This package does not implement the signature scheme.
+Bonsai is the transparent scheme for an NU8 testnet spend. This page is the hot-wallet half of that payment: the unified address, the receive check, the signature counter, and the airgap that carries the signature. The cold signer produces the 40-byte public key and the signature. This package does not implement the signature scheme.
 
 ## Address
 
