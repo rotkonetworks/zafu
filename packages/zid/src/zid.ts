@@ -98,6 +98,7 @@ export const zid = {
       relayTransport: opts.relayTransport,
       relayEndpoint: opts.relayEndpoint,
       relayToken: opts.relayToken,
+      mike: opts.mike,
     });
   },
 

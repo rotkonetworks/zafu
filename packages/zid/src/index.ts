@@ -42,7 +42,12 @@ export { ZafuError, type ZafuErrorCode } from './errors';
 export { createNoiseChannel, isNoiseHandshakeFailure } from './noise-channel';
 export { openChannel } from './channel-select';
 
-export { createGuestIdentity, type GuestOptions } from './guest';
+export {
+  createGuestIdentity,
+  CONTACT_MIKE_SUITE,
+  type GuestMike,
+  type GuestOptions,
+} from './guest';
 
 export {
   createHttpRelayTransport,

@@ -196,6 +196,17 @@ me.establishSecret?.(peerPubkey); // or: establish once for a stored contact
 const present = await me.discover?.(peers); // DiscoveredContact[]
 ```
 
+Pass zafu's MIKE build (`mike_wasm`, after `await init()`) as `mike` and the
+card becomes `x25519+mike-r1-v1`: with a peer whose card is too, the root
+secret comes from X25519 and MIKE together (post-quantum); with a classical
+peer both sides stay on X25519. The SDK ships no wasm of its own.
+
+```ts
+import init, { mikePublicKey, mikeSharedSecret } from './mike_wasm.js';
+await init();
+const me = await zid.connect({ relayEndpoint, mike: { mikePublicKey, mikeSharedSecret } });
+```
+
 `createHttpRelayTransport({ endpoint, fetch?, headers? })` is the HTTP relay
 client; its module doc is the exact wire contract a server must implement. The
 server MUST return the whole bucket for a coordinate and MUST NOT offer per-tag

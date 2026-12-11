@@ -1,6 +1,7 @@
 import type { InteractionStatus } from '@zafu/interactions';
 import type { RelayTransport } from './contact-relay';
 import type { DiscoveredContact, DiscoveryPeer } from './presence-service';
+import type { GuestMike } from './guest';
 
 /**
  * A peer's advertised ZID keys - structurally the same shape `zidPubkey()` reads
@@ -325,4 +326,10 @@ export interface ZidOptions {
   relayEndpoint?: string;
   /** Bearer token for a gated relay endpoint (e.g. a friend's bouncer). */
   relayToken?: string;
+  /**
+   * Ephemeral mode: MIKE, already initialised, so the guest's contact card adds
+   * a post-quantum key (see `GuestMike`). Ignored in zafu mode, where the
+   * wallet decides.
+   */
+  mike?: GuestMike;
 }
