@@ -101,8 +101,29 @@ describe('discovery with the experiment off', () => {
     };
     const plain = await deriveContactRootSecrets([contact], PHRASE_A, 'w');
     expect(plain.has('c1')).toBe(true);
+    const { CardExt, cardB64, signCardV2 } = await import('@repo/wallet/networks/zcash/card-v2');
+    const theirs = signCardV2(
+      {
+        kind: 'answer',
+        revision: 0,
+        key: b.pubkey,
+        pairKa: b.kaPublicKey,
+        relay: 'https://relay.zafu.pro',
+        caps: 0,
+        created: 29_000_000,
+        ext: [{ tag: CardExt.mike, value: new Uint8Array(96).fill(1) }],
+      },
+      b.seed,
+    );
     const hybrid = await deriveContactRootSecrets(
-      [{ ...contact, id: 'c2', pairMike: '01'.repeat(96) }],
+      [
+        {
+          ...contact,
+          id: 'c2',
+          cardV2: cardB64(theirs),
+          given: { rev: 0, relay: 'https://relay.zafu.pro', caps: 0, mike: true as const },
+        },
+      ],
       PHRASE_A,
       'w',
     );

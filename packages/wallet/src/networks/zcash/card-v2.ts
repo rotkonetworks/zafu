@@ -80,18 +80,12 @@ export const mikeKeyOf = (c: CardV2): string | undefined => {
 };
 
 /**
- * Their MIKE key when both cards of one exchange carry one, else nothing.
- * Both people hold the same two cards, so both reach the same answer and
- * derive the same secret: a card with a key meeting one without stays X25519.
+ * Their MIKE key when both cards carry one, else nothing. Both people hold
+ * the same two cards, so both reach the same answer and derive the same
+ * secret: a card with a key meeting one without stays X25519.
  */
 export const pairMikeOf = (mine: CardV2, theirs: CardV2): string | undefined =>
   mikeKeyOf(mine) ? mikeKeyOf(theirs) : undefined;
-
-/** `pairMike` for a new contact, to spread into it: present only when both carried one */
-export const withMike = (mine: CardV2, theirs: CardV2): { pairMike?: string } => {
-  const pairMike = pairMikeOf(mine, theirs);
-  return pairMike ? { pairMike } : {};
-};
 
 export interface CardV2 {
   kind: CardKind;

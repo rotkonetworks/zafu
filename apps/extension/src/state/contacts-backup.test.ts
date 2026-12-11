@@ -221,15 +221,20 @@ describe('a v2 person, sealed at rest and in the backup', () => {
     await useStore.getState().keyRing.setPassword('s0meUs3rP@ssword');
   });
 
-  test('their card, how it came, the seal check, the card you gave, the pq box and their MIKE key survive a wipe', async () => {
+  test('their card, how it came, the seal check, the card you gave, the pq box (and whether it carried a MIKE key) survive a wipe', async () => {
     const v2 = {
       cardV2: 'AgAB',
       source: 'link' as const,
       sealChecked: 1_790_000_000_000,
-      given: { rev: 2, zcash: '11'.repeat(43), relay: 'https://relay.zafu.pro', caps: 3 },
+      given: {
+        rev: 2,
+        zcash: '11'.repeat(43),
+        relay: 'https://relay.zafu.pro',
+        caps: 3,
+        mike: true as const,
+      },
       addrGen: 1,
       pqBox: 'AQID',
-      pairMike: '5a'.repeat(96),
     };
     const ken = await useStore.getState().contacts.addContact({
       id: 'ken-id',
@@ -243,7 +248,6 @@ describe('a v2 person, sealed at rest and in the backup', () => {
     expect(localMock.get('contacts')).toHaveProperty('encrypted');
     expect(JSON.stringify(localMock.get('contacts'))).not.toContain('cardV2');
     expect(JSON.stringify(localMock.get('contacts'))).not.toContain('pqBox');
-    expect(JSON.stringify(localMock.get('contacts'))).not.toContain('pairMike');
     const backup = await useStore.getState().contacts.exportPersonalData('backup-pass');
     await useStore.getState().contacts.clearAll();
     await useStore.getState().contacts.importPersonalData(backup, 'backup-pass', 'merge');

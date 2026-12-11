@@ -22,7 +22,6 @@ import {
 } from '../config/people-relay';
 import { peopleAsk, peopleCall } from './client';
 import { readB64Card } from './cards';
-import { withMike } from '@repo/wallet/networks/zcash/card-v2';
 import { connectRole, connectRoom, connectRoomId } from './connect';
 import { addressesOf, givenOf, useMyCards } from './my-card';
 import type { PeopleRoom } from './vault';
@@ -119,7 +118,6 @@ export const useConnectSteps = (rooms: PeopleRoom[]) => {
           name: theirs.name || r.name || 'someone',
           zid: theirs.key,
           pairKa: theirs.pairKa,
-          ...withMike(answer.card, theirs),
           rel,
           addresses: addressesOf(theirs),
           cardV2: c.card,

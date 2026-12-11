@@ -1441,7 +1441,7 @@ export const pairSecret = (
  *   discoveryRoot = HKDF(X25519(ka_mine, ka_theirs), salt "zafu-discovery-v1",
  *                        info min(XID) || max(XID))
  *
- * When both cards carried a MIKE key (card-v2 `pairMikeOf`), the root adds the
+ * When both latest cards carry a MIKE key (card-v2 `pairMikeOf`), the root adds the
  * post-quantum MIKE secret, so a recording of discovery stays closed to a
  * quantum computer:
  *

@@ -19,8 +19,8 @@ import {
   CardExt,
   answersOf,
   cardB64,
+  mikeKeyOf,
   signCardV2,
-  withMike,
   type CardKind,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
@@ -43,7 +43,7 @@ import {
   type GivenCard,
 } from '../state/contacts';
 import { useContactAddressSource } from '../hooks/use-contact-address-source';
-import { experimentOnNow } from '../hooks/experiments';
+import { experimentOnNow, useExperiment } from '../hooks/experiments';
 import { mikeKey } from '../state/mike';
 import { whenHydrated } from '../state/encrypted-storage';
 import { defaultPeopleRelay } from '../config/people-relay';
@@ -74,6 +74,7 @@ export const givenOf = (c: CardV2): GivenCard => ({
   relay: c.relay,
   // what a card says about its own room, not about reaching you: never makes it stale
   caps: c.caps & ~Cap.sealed,
+  ...(mikeKeyOf(c) ? { mike: true as const } : {}),
 });
 
 /** what your card for one person says right now, before it is signed */
@@ -83,6 +84,8 @@ export interface CardNow {
   penumbraOn: boolean;
   relay: string;
   caps: number;
+  /** a MIKE key rides along: pqContacts is on and so is discovery */
+  mike: boolean;
 }
 
 /** what you gave them no longer says what you would say now: send an update */
@@ -91,6 +94,7 @@ export const isStale = (given: GivenCard | undefined, now: CardNow): boolean =>
   given.zcash !== now.zcash ||
   given.relay !== now.relay ||
   given.caps !== now.caps ||
+  !!given.mike !== now.mike ||
   !!given.penumbra !== now.penumbraOn;
 
 /** a contact's address key: their id, then `id:n` once you gave them a new address */
@@ -112,7 +116,6 @@ export const contactFromAnswer = (
     name: answer.name || room.card.introduced?.name || 'someone',
     zid: answer.key,
     pairKa: answer.pairKa,
-    ...withMike(mine, answer),
     rel: { walletId, gen: room.signer.gen, j: room.signer.j },
     addresses: addressesOf(answer),
     cardV2: room.card.answer,
@@ -180,6 +183,8 @@ export const useMyCards = () => {
       penumbraOn,
       relay: defaultPeopleRelay(await localExtStorage.get('peopleRelay')),
       caps: Cap.chat | Cap.mailbox | Cap.pq | (discovery ? Cap.discovery : 0),
+      // a MIKE key only rides where discovery does: nothing else agrees a key with it yet
+      mike: discovery && (await experimentOnNow('pqContacts')),
     };
   };
 
@@ -211,11 +216,7 @@ export const useMyCards = () => {
     const mnemonic = await getMnemonic(keyInfo.id);
     const at = await now(o.contactId, o.addrGen);
     const keys = deriveRelationshipKeys(mnemonic, o.rel.gen, o.rel.j);
-    // a MIKE key only rides where discovery does: nothing else agrees a key with it
-    const mike =
-      at.caps & Cap.discovery && (await experimentOnNow('pqContacts'))
-        ? await mikeKey(keys.mikeSeed)
-        : undefined;
+    const mike = at.mike ? await mikeKey(keys.mikeSeed) : undefined;
     const card: CardV2 = {
       kind,
       revision: o.rev,
@@ -283,6 +284,7 @@ export const useCardSync = (): void => {
   const cards = useMyCards();
   const { walletId } = cards;
   const penumbraOn = useStore(s => selectEnabledNetworks(s).includes('penumbra'));
+  const mikeOn = useExperiment('pqContacts');
   const [relay, setRelay] = useState<string>();
   // nothing is written before this window read its contacts: a write from the
   // empty list it starts with would replace everyone stored
@@ -352,7 +354,9 @@ export const useCardSync = (): void => {
     }
     for (const person of contacts) {
       const joined = rooms.some(r => r.id === pairId(person.id) && r.joined);
-      const inputs = [person.id, person.addrGen, person.given?.rev, penumbraOn, relay].join('|');
+      const inputs = [person.id, person.addrGen, person.given?.rev, penumbraOn, mikeOn, relay].join(
+        '|',
+      );
       if (!joined || !isMutual(person, walletId) || checked.has(inputs)) {
         continue;
       }
@@ -381,6 +385,7 @@ export const useCardSync = (): void => {
     hydrated,
     cards.ready,
     penumbraOn,
+    mikeOn,
     relay,
     addContact,
     updateContact,

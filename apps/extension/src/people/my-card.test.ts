@@ -106,8 +106,12 @@ describe('your card for someone', () => {
       penumbraOn: false,
       relay: CARD_DEFAULT_RELAY,
       caps: base.caps,
+      mike: false,
     };
     expect(isStale(given, now)).toBe(false);
+    // turning pqContacts on or off sends an update, which is how both sides move
+    expect(isStale(given, { ...now, mike: true })).toBe(true);
+    expect(isStale({ ...given, mike: true }, now)).toBe(true);
     expect(isStale(undefined, now)).toBe(true);
     expect(isStale(given, { ...now, zcash: '22'.repeat(43) })).toBe(true);
     expect(isStale(given, { ...now, relay: 'https://relay.example.org' })).toBe(true);

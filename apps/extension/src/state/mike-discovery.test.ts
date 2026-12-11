@@ -14,9 +14,10 @@ import {
   CARD_DEFAULT_RELAY,
   Cap,
   CardExt,
+  cardB64,
+  mikeKeyOf,
   readCardV2,
   signCardV2,
-  withMike,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
 
@@ -46,7 +47,7 @@ const cardOf = async (
   j: number,
   kind: 'card' | 'answer',
   mike: boolean,
-): Promise<CardV2> => {
+): Promise<{ card: CardV2; b64: string }> => {
   const k = deriveRelationshipKeys(phrase, 0, j);
   const card: CardV2 = {
     kind,
@@ -58,18 +59,32 @@ const cardOf = async (
     created: 29_000_000,
     ...(mike ? { ext: [{ tag: CardExt.mike, value: hexToBytes(await mikeKey(k.mikeSeed)) }] } : {}),
   };
-  return readCardV2(signCardV2(card, k.seed))!;
+  const signed = signCardV2(card, k.seed);
+  return { card: readCardV2(signed)!, b64: cardB64(signed) };
 };
 
-const contactFrom = (id: string, walletId: string, j: number, mine: CardV2, theirs: CardV2) => ({
+/** a contact as the app keeps one: their latest card, and what yours said */
+const contactFrom = (
+  id: string,
+  walletId: string,
+  j: number,
+  mine: { card: CardV2 },
+  theirs: { card: CardV2; b64: string },
+) => ({
   id,
   name: id,
   createdAt: 0,
   addresses: [],
   rel: { walletId, gen: 0, j },
-  pairKa: theirs.pairKa,
-  zid: theirs.key,
-  ...withMike(mine, theirs),
+  pairKa: theirs.card.pairKa,
+  zid: theirs.card.key,
+  cardV2: theirs.b64,
+  given: {
+    rev: 0,
+    relay: CARD_DEFAULT_RELAY,
+    caps: 0,
+    ...(mikeKeyOf(mine.card) ? { mike: true as const } : {}),
+  },
 });
 
 const secretOf = async (contact: ReturnType<typeof contactFrom>, phrase: string) =>
@@ -96,13 +111,21 @@ describe('discovery with pqContacts on', () => {
     const answer = await cardOf(PHRASE_B, 3, 'answer', true);
     const onA = contactFrom('b-on-a', 'wa', 0, shown, answer);
     const onB = contactFrom('a-on-b', 'wb', 3, answer, shown);
-    expect(onA.pairMike).toBeDefined();
-    expect(onB.pairMike).toBeDefined();
 
     const [ab, ba] = [await secretOf(onA, PHRASE_A), await secretOf(onB, PHRASE_B)];
     expect(ab).toBe(ba);
     const a = deriveRelationshipKeys(PHRASE_A, 0, 0);
-    expect(ab).not.toBe(bytesToHex(discoverySecret(a.kaSeed, answer.pairKa, a.xid, onA.zid)));
+    expect(ab).not.toBe(bytesToHex(discoverySecret(a.kaSeed, answer.card.pairKa, a.xid, onA.zid)));
+  });
+
+  test('an update without the key moves both back to the same X25519 secret', async () => {
+    const shown = await cardOf(PHRASE_A, 0, 'card', true);
+    const answer = await cardOf(PHRASE_B, 3, 'answer', true);
+    const update = await cardOf(PHRASE_A, 0, 'card', false);
+    // B has A's update; A's own record says the card it gave had no key
+    const onA = contactFrom('b-back', 'wa', 0, update, answer);
+    const onB = contactFrom('a-back', 'wb', 3, answer, update);
+    expect(await secretOf(onA, PHRASE_A)).toBe(await secretOf(onB, PHRASE_B));
   });
 
   test('one card without a MIKE key: both stay on the same X25519 secret', async () => {
@@ -110,15 +133,20 @@ describe('discovery with pqContacts on', () => {
     const answer = await cardOf(PHRASE_B, 3, 'answer', false);
     const onA = contactFrom('b-on-a-2', 'wa', 0, shown, answer);
     const onB = contactFrom('a-on-b-2', 'wb', 3, answer, shown);
-    expect(onA.pairMike).toBeUndefined();
-    expect(onB.pairMike).toBeUndefined();
     expect(await secretOf(onA, PHRASE_A)).toBe(await secretOf(onB, PHRASE_B));
   });
 
-  test('a stored MIKE key that is not a key fails closed for that contact only', async () => {
+  test('a card whose MIKE key is not a key fails closed for that contact only', async () => {
     const shown = await cardOf(PHRASE_A, 0, 'card', true);
-    const answer = await cardOf(PHRASE_B, 3, 'answer', true);
-    const bad = { ...contactFrom('bad', 'wa', 0, shown, answer), pairMike: '00'.repeat(96) };
+    const b = deriveRelationshipKeys(PHRASE_B, 0, 3);
+    const junk = signCardV2(
+      {
+        ...(await cardOf(PHRASE_B, 3, 'answer', false)).card,
+        ext: [{ tag: CardExt.mike, value: new Uint8Array(96) }],
+      },
+      b.seed,
+    );
+    const bad = contactFrom('bad', 'wa', 0, shown, { card: readCardV2(junk)!, b64: cardB64(junk) });
     const plain = await cardOf(PHRASE_B, 4, 'answer', false);
     const ok = contactFrom('ok', 'wa', 1, await cardOf(PHRASE_A, 1, 'card', false), plain);
     const got = await deriveContactRootSecrets([bad, ok], PHRASE_A, 'wa');

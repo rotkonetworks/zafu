@@ -49,6 +49,7 @@ import {
   type OnlineVisibility,
 } from './identity';
 import { localExtStorage } from '@repo/storage-chrome/local';
+import { fromB64url, mikeKeyOf, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
 import { experimentIn } from '../config/experiments';
 import { mikeKey, mikeShared } from './mike';
 import { isMutual, normalizeSite, type Contact } from './contacts';
@@ -155,10 +156,12 @@ export const computeContactHandle = (secret: Uint8Array, appScope: string): stri
  * until cards are exchanged. Secrets for contacts that vanished or changed
  * are zeroized and dropped.
  *
- * A contact whose exchange carried MIKE keys on both cards (`pairMike`) is
- * found under the hybrid secret, which only `pqContacts` can compute: with the
- * experiment off they are left out, never found under the X25519 secret their
- * side no longer uses.
+ * A contact whose latest card and the card you last gave them both carry a
+ * MIKE key is found under the hybrid secret, which only `pqContacts` can
+ * compute. Each side sees the same two cards, so both move together once the
+ * updates have crossed. With the experiment off such a contact is left out
+ * until your update without the key reaches them, never found under an
+ * X25519 secret their side no longer uses.
  */
 export const deriveContactRootSecrets = async (
   contacts: readonly Contact[],
@@ -173,9 +176,29 @@ export const deriveContactRootSecrets = async (
   }
 };
 
+const theirMikes = new Map<string, string | undefined>(); // card b64 -> its MIKE key
+
+/** their MIKE key, when their latest card and the one you gave them both carry one */
+const mikeOf = (c: Contact): string | undefined => {
+  if (!c.given?.mike || !c.cardV2) {
+    return undefined;
+  }
+  if (!theirMikes.has(c.cardV2)) {
+    let key: string | undefined;
+    try {
+      const card = readCardV2(fromB64url(c.cardV2));
+      key = card ? mikeKeyOf(card) : undefined;
+    } catch {
+      key = undefined;
+    }
+    theirMikes.set(c.cardV2, key);
+  }
+  return theirMikes.get(c.cardV2);
+};
+
 const linkOf = (c: Contact): string => {
   const { rel, pairKa, zid } = c as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
-  return `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${c.pairMike ?? ''}`;
+  return `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${mikeOf(c) ?? ''}`;
 };
 
 /**
@@ -190,10 +213,10 @@ const mikeHalves = async (
   walletId: string,
 ): Promise<Map<string, MikeHalf> | null> => {
   const want = contacts.filter(
-    c => c.pairMike && isMutual(c, walletId) && rootSecretCache.get(c.id)?.link !== linkOf(c),
+    c => mikeOf(c) && isMutual(c, walletId) && rootSecretCache.get(c.id)?.link !== linkOf(c),
   );
   const out = new Map<string, MikeHalf>();
-  if (!contacts.some(c => c.pairMike && isMutual(c, walletId))) {
+  if (!contacts.some(c => mikeOf(c) && isMutual(c, walletId))) {
     return out;
   }
   const on = experimentIn(
@@ -210,9 +233,9 @@ const mikeHalves = async (
     const keys = deriveRelationshipKeys(mnemonic, c.rel!.gen, c.rel!.j);
     try {
       out.set(c.id, {
-        shared: await mikeShared(keys.mikeSeed, c.pairMike!),
+        shared: await mikeShared(keys.mikeSeed, mikeOf(c)!),
         mine: await mikeKey(keys.mikeSeed),
-        theirs: c.pairMike!,
+        theirs: mikeOf(c)!,
       });
     } catch {
       // an invalid stored MIKE key: this contact fails closed below
@@ -235,7 +258,7 @@ const rootSecretsWith = (
   const out = new Map<string, DiscoveryPeerKeys>();
   const liveIds = new Set<string>();
   for (const contact of contacts) {
-    if (!isMutual(contact, walletId) || (contact.pairMike && !mikes)) {
+    if (!isMutual(contact, walletId) || (mikeOf(contact) && !mikes)) {
       continue;
     }
     const { rel, pairKa, zid } = contact as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
@@ -247,9 +270,9 @@ const rootSecretsWith = (
       continue;
     }
     cached?.peer.secret.fill(0); // a new card - the old secret is dead
-    const mike = contact.pairMike ? mikes?.get(contact.id) : undefined;
+    const mike = mikeOf(contact) ? mikes?.get(contact.id) : undefined;
     try {
-      if (contact.pairMike && !mike) {
+      if (mikeOf(contact) && !mike) {
         throw new Error('no MIKE half');
       }
       const keys = deriveRelationshipKeys(mnemonic, rel.gen, rel.j);
