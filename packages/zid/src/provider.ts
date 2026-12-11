@@ -229,10 +229,36 @@ export async function inviteFriend(
 }
 
 /**
- * Deliver an invite to a contact by opaque handle. The wallet carries invites
- * only between people the same site introduced ({@link inviteFriend}); for
- * anyone else this reports `{ sent: false }` and the caller (zid.connect's
- * `invite`) delivers over its own zid channel.
+ * Invite people from this person's own contacts, including people who never
+ * used this site: zafu shows this site and `text`, the person picks, and zafu
+ * puts the invite (with a link to `path` on this site) in each one's private
+ * room. Resolves to how many it went to, never who. Throws a ZafuError:
+ * `denied` when the person said not now, `locked`, `invalid_request` (a path
+ * off this origin, a text over 280 characters or carrying a link),
+ * `rate_limited`.
+ */
+export async function inviteContacts(
+  zafu: ZafuHandle,
+  opts: { text: string; path?: string; max?: number },
+): Promise<number> {
+  const resp = await createExtensionTransport(zafu).request('zafu_invite_contacts', {
+    type: 'zafu_invite_contacts',
+    text: opts.text,
+    ...(opts.path !== undefined ? { path: opts.path } : {}),
+    ...(opts.max !== undefined ? { max: opts.max } : {}),
+  });
+  if ('sent' in resp) {
+    return resp.sent;
+  }
+  throw classifyWalletError(resp.error, resp.code);
+}
+
+/**
+ * Deliver an invite to a contact by opaque handle. The wallet carries a site's
+ * invite only to people the same site introduced ({@link inviteFriend}) or
+ * that the person picks themselves ({@link inviteContacts}); for a handle this
+ * reports `{ sent: false }` and the caller (zid.connect's `invite`) delivers
+ * over its own zid channel.
  */
 export function sendInvite(
   _zafu: ZafuHandle,

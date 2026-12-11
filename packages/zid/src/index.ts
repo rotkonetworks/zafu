@@ -24,7 +24,14 @@ export {
   interaction,
   interactionKey,
 } from '@zafu/interactions';
-export { connectPeer, detectZafu, inviteFriend, listFriends, type ConnectPeer } from './provider';
+export {
+  connectPeer,
+  detectZafu,
+  inviteContacts,
+  inviteFriend,
+  listFriends,
+  type ConnectPeer,
+} from './provider';
 export { createExtensionTransport, type ZafuHandle } from './transport';
 export {
   detect,
