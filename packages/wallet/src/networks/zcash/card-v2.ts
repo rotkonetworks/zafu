@@ -22,7 +22,8 @@
  *   name     u8 len + UTF-8, at most 32 bytes; 0 = no name (the default)
  *   created  u32be unix minutes
  *   ext      u8 count, then each: tag u8, len u16be, value - fields a later
- *            zafu adds (skipped by this one, but signed)
+ *            zafu adds (skipped by this one, but signed). Tag 1: a 96-byte
+ *            MIKE key ({@link CardExt})
  *   sig      64   ed25519 over utf8("zafu-card-v2") || every byte above
  *
  * The card delimits itself, so a memo's zero padding after it is ignored
@@ -63,6 +64,34 @@ export const Cap = {
   /** moves the pair room to a post-quantum secret (people/pair-pq) */
   pq: 64,
 } as const;
+
+/** tags of the signed extension fields ({@link CardV2.ext}) */
+export const CardExt = {
+  /** MIKE post-quantum key-agreement key, RigorousMIKE level I (people discovery) */
+  mike: 1,
+} as const;
+
+export const MIKE_KEY_BYTES = 96;
+
+/** the card's MIKE key, hex, when it carries a well-formed one */
+export const mikeKeyOf = (c: CardV2): string | undefined => {
+  const e = c.ext?.find(x => x.tag === CardExt.mike);
+  return e?.value.length === MIKE_KEY_BYTES ? bytesToHex(e.value) : undefined;
+};
+
+/**
+ * Their MIKE key when both cards of one exchange carry one, else nothing.
+ * Both people hold the same two cards, so both reach the same answer and
+ * derive the same secret: a card with a key meeting one without stays X25519.
+ */
+export const pairMikeOf = (mine: CardV2, theirs: CardV2): string | undefined =>
+  mikeKeyOf(mine) ? mikeKeyOf(theirs) : undefined;
+
+/** `pairMike` for a new contact, to spread into it: present only when both carried one */
+export const withMike = (mine: CardV2, theirs: CardV2): { pairMike?: string } => {
+  const pairMike = pairMikeOf(mine, theirs);
+  return pairMike ? { pairMike } : {};
+};
 
 export interface CardV2 {
   kind: CardKind;

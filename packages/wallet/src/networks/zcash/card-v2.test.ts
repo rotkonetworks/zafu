@@ -7,7 +7,11 @@ import { bytesToHex } from '@noble/hashes/utils';
 import {
   CARD_DEFAULT_RELAY,
   Cap,
+  CardExt,
+  MIKE_KEY_BYTES,
   answersOf,
+  mikeKeyOf,
+  pairMikeOf,
   cardFromMemos,
   cardV2Link,
   cardV2Memos,
@@ -176,5 +180,39 @@ describe('card v2', () => {
       zid: key,
     });
     expect(readCardV2(decodeMemo(v1)!.payload)).toBeNull();
+  });
+
+  test('a MIKE key rides as a signed extension, and counts only when both cards carry one', () => {
+    const mike = (b: number) => ({
+      tag: CardExt.mike,
+      value: new Uint8Array(MIKE_KEY_BYTES).fill(b),
+    });
+    const mine: CardV2 = { ...base, ext: [mike(1)] };
+    const signed = signCardV2(mine, seed);
+    const read = readCardV2(signed)!;
+    expect(mikeKeyOf(read)).toBe('01'.repeat(MIKE_KEY_BYTES));
+    // the key is under the signature: dropping or changing it breaks the card
+    const tampered = Uint8Array.from(signed);
+    tampered[signed.length - 64 - 1] ^= 1;
+    expect(readCardV2(tampered)).toBeNull();
+
+    const theirs: CardV2 = { ...withPenumbra, ext: [mike(2)] };
+    expect(pairMikeOf(mine, theirs)).toBe('02'.repeat(MIKE_KEY_BYTES));
+    expect(pairMikeOf(theirs, mine)).toBe('01'.repeat(MIKE_KEY_BYTES));
+    // one side without a key: both sides stay on X25519
+    expect(pairMikeOf(base, theirs)).toBeUndefined();
+    expect(pairMikeOf(mine, base)).toBeUndefined();
+    // a key of the wrong length is no key
+    const short: CardV2 = { ...base, ext: [{ tag: CardExt.mike, value: new Uint8Array(80) }] };
+    expect(mikeKeyOf(short)).toBeUndefined();
+    expect(pairMikeOf(short, theirs)).toBeUndefined();
+  });
+
+  test('a card with a MIKE key still fits one memo', () => {
+    const big: CardV2 = {
+      ...longRelay,
+      ext: [{ tag: CardExt.mike, value: new Uint8Array(MIKE_KEY_BYTES) }],
+    };
+    expect(cardV2Memos(signCardV2(big, seed))).toHaveLength(1);
   });
 });

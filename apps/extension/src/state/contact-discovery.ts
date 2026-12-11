@@ -41,7 +41,16 @@ import {
 import type { ZafuDiscoveredContact } from '@zafu/protocol';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
-import { deriveRelationshipKeys, discoverySecret, xidOf, type OnlineVisibility } from './identity';
+import {
+  deriveRelationshipKeys,
+  discoverySecret,
+  xidOf,
+  type MikeHalf,
+  type OnlineVisibility,
+} from './identity';
+import { localExtStorage } from '@repo/storage-chrome/local';
+import { experimentIn } from '../config/experiments';
+import { mikeKey, mikeShared } from './mike';
 import { isMutual, normalizeSite, type Contact } from './contacts';
 
 /** gradual online visibility policy: who may see you online (and whom you see) */
@@ -145,21 +154,35 @@ export const computeContactHandle = (secret: Uint8Array, appScope: string): stri
  * or one you have not given your card yet. They are simply not discoverable
  * until cards are exchanged. Secrets for contacts that vanished or changed
  * are zeroized and dropped.
+ *
+ * A contact whose exchange carried MIKE keys on both cards (`pairMike`) is
+ * found under the hybrid secret, which only `pqContacts` can compute: with the
+ * experiment off they are left out, never found under the X25519 secret their
+ * side no longer uses.
  */
-export const deriveContactRootSecrets = (
+export const deriveContactRootSecrets = async (
   contacts: readonly Contact[],
   mnemonic: string,
   walletId: string,
-): Map<string, DiscoveryPeerKeys> => {
+): Promise<Map<string, DiscoveryPeerKeys>> => {
   const out = new Map<string, DiscoveryPeerKeys>();
   const liveIds = new Set<string>();
+  const mikeOn =
+    contacts.some(c => c.pairMike && isMutual(c, walletId)) &&
+    experimentIn(
+      {
+        experiments: await localExtStorage.get('experiments'),
+        betaFeatures: await localExtStorage.get('betaFeatures'),
+      },
+      'pqContacts',
+    );
   for (const contact of contacts) {
-    if (!isMutual(contact, walletId)) {
+    if (!isMutual(contact, walletId) || (contact.pairMike && !mikeOn)) {
       continue;
     }
     const { rel, pairKa, zid } = contact as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
     liveIds.add(contact.id);
-    const link = `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}`;
+    const link = `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${contact.pairMike ?? ''}`;
     const cached = rootSecretCache.get(contact.id);
     if (cached?.link === link) {
       out.set(contact.id, cached.peer);
@@ -168,9 +191,17 @@ export const deriveContactRootSecrets = (
     cached?.peer.secret.fill(0); // a new card - the old secret is dead
     try {
       const keys = deriveRelationshipKeys(mnemonic, rel.gen, rel.j);
+      let mike: MikeHalf | undefined;
       try {
+        if (contact.pairMike) {
+          mike = {
+            shared: await mikeShared(keys.mikeSeed, contact.pairMike),
+            mine: await mikeKey(keys.mikeSeed),
+            theirs: contact.pairMike,
+          };
+        }
         const peer: DiscoveryPeerKeys = {
-          secret: discoverySecret(keys.kaSeed, pairKa, keys.xid, xidOf(zid)),
+          secret: discoverySecret(keys.kaSeed, pairKa, keys.xid, xidOf(zid), mike),
           myPubHex: keys.kaPublicKey,
           friendPubHex: pairKa,
         };
@@ -179,7 +210,9 @@ export const deriveContactRootSecrets = (
       } finally {
         keys.seed.fill(0);
         keys.kaSeed.fill(0);
+        keys.mikeSeed.fill(0);
         keys.xwingSeed.fill(0);
+        mike?.shared.fill(0);
       }
     } catch {
       // a malformed stored key: fail closed for this contact only
@@ -300,7 +333,7 @@ export const discoverForScope = async (args: {
   if (args.policy?.visibility === 'off') {
     return [];
   }
-  const secrets = deriveContactRootSecrets(args.contacts, args.mnemonic, args.walletId);
+  const secrets = await deriveContactRootSecrets(args.contacts, args.mnemonic, args.walletId);
   const peers = buildDiscoveryPeers(args.contacts, args.appScope, secrets, args.policy);
   const siteHandles = new Map<string, string>();
   for (const contact of args.contacts) {

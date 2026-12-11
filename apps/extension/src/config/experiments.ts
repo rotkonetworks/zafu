@@ -20,6 +20,11 @@ export const EXPERIMENTS = {
   stake: { label: 'stake', note: 'penumbra' },
   trade: { label: 'trade', note: 'penumbra.fi' },
   hyperliquid: { label: 'hyperliquid', note: 'usdc ramp', build: IS_BETA_BUILD },
+  pqContacts: {
+    label: 'post-quantum contacts',
+    note: 'new cards carry a mike key · new and unaudited',
+    build: IS_BETA_BUILD,
+  },
 } as const satisfies Record<string, { label: string; note: string; build?: boolean }>;
 
 export type Experiment = keyof typeof EXPERIMENTS;

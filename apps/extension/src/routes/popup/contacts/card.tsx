@@ -16,7 +16,13 @@ import { Input } from '@repo/ui/components/ui/input';
 import { ZidSeal } from '@repo/ui/components/ui/zid-seal';
 import { cn } from '@repo/ui/lib/utils';
 import { bytesToHex } from '@noble/hashes/utils';
-import { Cap, cardV2Memos, fromB64url, type CardV2 } from '@repo/wallet/networks/zcash/card-v2';
+import {
+  Cap,
+  cardV2Memos,
+  fromB64url,
+  withMike,
+  type CardV2,
+} from '@repo/wallet/networks/zcash/card-v2';
 import type { ContactCard } from '@repo/wallet/networks/zcash/memo-codec';
 import { useStore } from '../../../state';
 import { selectEffectiveKeyInfo, selectGetMnemonic } from '../../../state/keyring';
@@ -183,6 +189,7 @@ const Received = ({
         name: call || 'someone',
         zid: card.key,
         pairKa: card.pairKa,
+        ...withMike(answer.card, card),
         rel,
         addresses: addressesOf(card),
         cardV2: b64,

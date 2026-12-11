@@ -60,6 +60,7 @@ const useSeal = (contactId: string) => {
       const k = deriveRelationshipKeys(m, rel.gen, rel.j);
       k.seed.fill(0);
       k.kaSeed.fill(0);
+      k.mikeSeed.fill(0);
       k.xwingSeed.fill(0);
       setMine(k.pubkey);
     });

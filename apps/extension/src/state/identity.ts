@@ -1327,6 +1327,8 @@ export interface RelationshipKeys extends XidKeys {
   /** X25519 public key, hex: the card's key-agreement key */
   kaPublicKey: string;
   kaSeed: Uint8Array;
+  /** MIKE seed: the post-quantum half of discovery, when both cards carry a MIKE key */
+  mikeSeed: Uint8Array;
 }
 
 /**
@@ -1336,6 +1338,7 @@ export interface RelationshipKeys extends XidKeys {
  *   inception   = ed25519 seed HKDF(rel, "inception")  -> XID[gen, j]
  *   ka          = x25519 seed  HKDF(rel, "contact-ka")
  *   xwing       = X-Wing seed  HKDF(rel, "xwing")
+ *   mike        = MIKE seed    HKDF(rel, "contact-mike")
  *
  * `j` is a per-(wallet, gen) counter that only grows, so a relationship is
  * regenerable from the seed and an index, and two people never hold keys
@@ -1362,29 +1365,55 @@ export const deriveRelationshipKeys = (
       ]),
     );
     const kaSeed = hkdfLabel(rel, 'contact-ka');
+    const mikeSeed = hkdfLabel(rel, 'contact-mike');
     const kaPublicKey = bytesToHex(x25519.getPublicKey(kaSeed));
-    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey };
+    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed };
   });
 };
 
-/** X25519 of the two relationship KA keys, then HKDF bound to both XIDs */
+/**
+ * The MIKE half of a relationship secret: the MIKE shared secret and both
+ * MIKE keys, which the info binds in the same order as the XIDs.
+ */
+export interface MikeHalf {
+  shared: Uint8Array;
+  mine: string;
+  theirs: string;
+}
+
+/**
+ * X25519 of the two relationship KA keys, then HKDF bound to both XIDs. With
+ * a MIKE half the input is X25519 || MIKE under a salt of its own, so the
+ * secret holds while either of the two does, and never equals the X25519 one.
+ */
 const relationshipSecret = (
   salt: string,
   kaSeed: Uint8Array,
   peerKa: string,
   myXid: string,
   peerXid: string,
+  mike?: MikeHalf,
 ): Uint8Array => {
   const root = x25519.getSharedSecret(kaSeed, hexToBytes(peerKa));
-  const [lo, hi] = myXid < peerXid ? [myXid, peerXid] : [peerXid, myXid];
-  const out = hkdf(
-    sha256,
-    root,
-    enc.encode(salt),
-    new Uint8Array([...hexToBytes(lo), ...hexToBytes(hi)]),
-    32,
-  );
+  const mineFirst = myXid < peerXid;
+  const [lo, hi] = mineFirst ? [myXid, peerXid] : [peerXid, myXid];
+  const ids = [...hexToBytes(lo), ...hexToBytes(hi)];
+  const ikm = mike ? new Uint8Array([...root, ...mike.shared]) : root;
+  const out = mike
+    ? hkdf(
+        sha256,
+        ikm,
+        enc.encode(salt + '+mike-r1'),
+        new Uint8Array([
+          ...ids,
+          ...hexToBytes(mineFirst ? mike.mine : mike.theirs),
+          ...hexToBytes(mineFirst ? mike.theirs : mike.mine),
+        ]),
+        32,
+      )
+    : hkdf(sha256, root, enc.encode(salt), new Uint8Array(ids), 32);
   root.fill(0);
+  ikm.fill(0);
   return out;
 };
 
@@ -1412,6 +1441,13 @@ export const pairSecret = (
  *   discoveryRoot = HKDF(X25519(ka_mine, ka_theirs), salt "zafu-discovery-v1",
  *                        info min(XID) || max(XID))
  *
+ * When both cards carried a MIKE key (card-v2 `pairMikeOf`), the root adds the
+ * post-quantum MIKE secret, so a recording of discovery stays closed to a
+ * quantum computer:
+ *
+ *   HKDF(X25519 || MIKE(mike_mine, mike_theirs), salt "zafu-discovery-v1+mike-r1",
+ *        info min(XID) || max(XID) || their MIKE keys in the same order)
+ *
  * Each person holds a different KA key from you (xid-rel-v1), so nothing a
  * card carries links one person's card to another's, and a site that has
  * one of your cards cannot test whether a visitor knows you.
@@ -1421,7 +1457,8 @@ export const discoverySecret = (
   peerKa: string,
   myXid: string,
   peerXid: string,
-): Uint8Array => relationshipSecret('zafu-discovery-v1', kaSeed, peerKa, myXid, peerXid);
+  mike?: MikeHalf,
+): Uint8Array => relationshipSecret('zafu-discovery-v1', kaSeed, peerKa, myXid, peerXid, mike);
 
 /**
  * The secret two people an app introduced meet under: X25519 of the two site
@@ -1514,6 +1551,7 @@ export async function findRelationship(
       const hit = k.pubkey === inceptionPub;
       k.seed.fill(0);
       k.kaSeed.fill(0);
+      k.mikeSeed.fill(0);
       k.xwingSeed.fill(0);
       if (hit) {
         return { gen: Number(g), j };

@@ -138,6 +138,11 @@ export interface Contact {
   sealChecked?: number;
   /** the post-quantum box your pair room moved by (people/pair-pq): public, it rebuilds the room */
   pqBox?: string;
+  /**
+   * their MIKE key (card ext 1), hex, kept only when both cards of the exchange
+   * carried one (card-v2 `pairMikeOf`): discovery with them then adds MIKE
+   */
+  pairMike?: string;
   /** the site that introduced you (zafu_connect) and their key there: that site may list them */
   introduced?: { origin: string; handle: string; at: number; name?: string };
   /** additional sites and handles where you know this person */
@@ -184,7 +189,7 @@ export interface GivenCard {
 /** the v2 fields a contact carries */
 export type ContactV2 = Pick<
   Contact,
-  'cardV2' | 'source' | 'sealChecked' | 'given' | 'addrGen' | 'introduced' | 'pqBox'
+  'cardV2' | 'source' | 'sealChecked' | 'given' | 'addrGen' | 'introduced' | 'pqBox' | 'pairMike'
 >;
 
 /** one wallet's relationship counters, as the backup carries them */
@@ -465,6 +470,8 @@ export const mergeContactRecords = (keep: Contact, drop: Contact): Contact => {
     card: keep.card ?? drop.card,
     rel: keep.rel ?? drop.rel,
     pairKa: keep.pairKa ?? drop.pairKa,
+    // the MIKE key belongs to the exchange the pair key came from
+    pairMike: keep.pairKa ? keep.pairMike : drop.pairMike,
     relay: keep.relay ?? drop.relay,
     cardV2: keep.cardV2 ?? drop.cardV2,
     source: keep.source ?? drop.source,
@@ -521,6 +528,7 @@ const V2_KEYS = [
   'addrGen',
   'introduced',
   'pqBox',
+  'pairMike',
 ] as const;
 const v2Of = (d: ContactV2): ContactV2 =>
   Object.fromEntries(V2_KEYS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));

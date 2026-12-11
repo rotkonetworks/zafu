@@ -16,9 +16,11 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { bech32mAddress, addressFromBech32m } from '@penumbra-zone/bech32m/penumbra';
 import {
   Cap,
+  CardExt,
   answersOf,
   cardB64,
   signCardV2,
+  withMike,
   type CardKind,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
@@ -41,6 +43,8 @@ import {
   type GivenCard,
 } from '../state/contacts';
 import { useContactAddressSource } from '../hooks/use-contact-address-source';
+import { experimentOnNow } from '../hooks/experiments';
+import { mikeKey } from '../state/mike';
 import { whenHydrated } from '../state/encrypted-storage';
 import { defaultPeopleRelay } from '../config/people-relay';
 import { readB64Card } from './cards';
@@ -108,6 +112,7 @@ export const contactFromAnswer = (
     name: answer.name || room.card.introduced?.name || 'someone',
     zid: answer.key,
     pairKa: answer.pairKa,
+    ...withMike(mine, answer),
     rel: { walletId, gen: room.signer.gen, j: room.signer.j },
     addresses: addressesOf(answer),
     cardV2: room.card.answer,
@@ -206,6 +211,11 @@ export const useMyCards = () => {
     const mnemonic = await getMnemonic(keyInfo.id);
     const at = await now(o.contactId, o.addrGen);
     const keys = deriveRelationshipKeys(mnemonic, o.rel.gen, o.rel.j);
+    // a MIKE key only rides where discovery does: nothing else agrees a key with it
+    const mike =
+      at.caps & Cap.discovery && (await experimentOnNow('pqContacts'))
+        ? await mikeKey(keys.mikeSeed)
+        : undefined;
     const card: CardV2 = {
       kind,
       revision: o.rev,
@@ -219,10 +229,12 @@ export const useMyCards = () => {
       // only a card you show is answered in its room: it says it reads sealed answers
       caps: at.caps | (kind === 'card' ? Cap.sealed : 0),
       created: minutes(),
+      ...(mike ? { ext: [{ tag: CardExt.mike, value: hexToBytes(mike) }] } : {}),
     };
     const b64 = cardB64(signCardV2(card, keys.seed));
     keys.seed.fill(0);
     keys.kaSeed.fill(0);
+    keys.mikeSeed.fill(0);
     keys.xwingSeed.fill(0);
     return { b64, card };
   };
