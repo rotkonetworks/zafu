@@ -225,6 +225,9 @@ importers:
       '@repo/wallet':
         specifier: workspace:*
         version: link:../../packages/wallet
+      '@repo/falconed-wasm':
+        specifier: workspace:*
+        version: link:../../packages/falconed-wasm
       '@repo/mike-wasm':
         specifier: workspace:*
         version: link:../../packages/mike-wasm
@@ -493,6 +496,8 @@ importers:
       tsup:
         specifier: ^8.5.0
         version: 8.5.0(jiti@2.7.0)(postcss@8.5.26)(tsx@4.23.12)(typescript@5.9.3)(yaml@2.9.0)
+
+  packages/falconed-wasm: {}
 
   packages/mike-wasm: {}
 

@@ -1,0 +1,49 @@
+/**
+ * falconed - ed25519 and Falcon-512 together, both must verify - the
+ * post-quantum signature ZID moves to (rotkonetworks/falconed, pinned in
+ * zcli crates/falconed-wasm). A key is a pure function of a 32-byte seed.
+ * The wasm (~290 KB) is fetched on the first call.
+ */
+
+import init, { FalconedKey, falconedVerify as verifyIn } from '@repo/falconed-wasm';
+
+export const FALCONED_PUBLIC_KEY_BYTES = 929;
+export const FALCONED_SIGNATURE_BYTES = 730;
+
+let loading: Promise<unknown> | undefined;
+
+/** load once; a failed load is retried on the next call, not cached */
+const ready = (): Promise<unknown> =>
+  (loading ??= init().catch((e: unknown) => {
+    loading = undefined;
+    throw e;
+  }));
+
+/** run `fn` with the key `seed` makes, freed (zeroized inside the wasm) after */
+const withKey = async <T>(seed: Uint8Array, fn: (k: FalconedKey) => T): Promise<T> => {
+  await ready();
+  const k = new FalconedKey(seed);
+  try {
+    return fn(k);
+  } finally {
+    k.free();
+  }
+};
+
+/** the public key for a 32-byte seed */
+export const falconedPublicKey = (seed: Uint8Array): Promise<Uint8Array> =>
+  withKey(seed, k => k.publicKey());
+
+/** a signature by the key `seed` makes, with fresh randomness for its Falcon half */
+export const falconedSign = (seed: Uint8Array, message: Uint8Array): Promise<Uint8Array> =>
+  withKey(seed, k => k.sign(message, crypto.getRandomValues(new Uint8Array(48))));
+
+/** both halves verify; anything malformed is false */
+export const falconedVerify = async (
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): Promise<boolean> => {
+  await ready();
+  return verifyIn(publicKey, message, signature);
+};
