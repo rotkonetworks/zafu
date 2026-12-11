@@ -6,7 +6,11 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { bytesToHex } from '@noble/hashes/utils';
 import {
   CARD_DEFAULT_RELAY,
+  CARD_REF_PREFIX,
   Cap,
+  cardMatchesRef,
+  cardRefOf,
+  readCardRef,
   CardExt,
   MIKE_KEY_BYTES,
   answersOf,
@@ -214,5 +218,22 @@ describe('card v2', () => {
       ext: [{ tag: CardExt.mike, value: new Uint8Array(MIKE_KEY_BYTES) }],
     };
     expect(cardV2Memos(signCardV2(big, seed))).toHaveLength(1);
+  });
+
+  test('a reference finds the card it was made from, and only that one', () => {
+    const signed = signCardV2(base, seed);
+    const ref = cardRefOf(signed)!;
+    expect(ref.startsWith(CARD_REF_PREFIX)).toBe(true);
+    expect(ref.length).toBeLessThan(120);
+    const r = readCardRef(ref)!;
+    expect(r).toMatchObject({ key: base.key, pairKa: base.pairKa, created: base.created });
+    expect(cardMatchesRef(signed, r)).toBe(true);
+    // the same keys, another card (an update, a swap): not the one referenced
+    expect(cardMatchesRef(signCardV2({ ...base, zcash: '22'.repeat(43) }, seed), r)).toBe(false);
+    expect(cardMatchesRef(signCardV2({ ...base, kind: 'answer' }, seed), r)).toBe(false);
+    // off the default relay there is no reference: the QR carries the whole card
+    expect(cardRefOf(signCardV2({ ...base, relay: 'https://relay.example.org' }, seed))).toBeNull();
+    expect(readCardRef('r.abc')).toBeNull();
+    expect(readCardRef(cardV2Link(signed))).toBeNull();
   });
 });

@@ -34,8 +34,12 @@ import {
   Cap,
   answersOf,
   cardB64,
+  CARD_DEFAULT_RELAY,
   CardExt,
+  cardMatchesRef,
+  cardRefOf,
   falconedKeyOf,
+  readCardRef,
   fromB64url,
   pairMikeOf,
   readCardV2,
@@ -484,8 +488,55 @@ export const createCards = (deps: CardDeps) => {
       // its room is born with the card: nothing older to read
       since: presenceEpoch(card.created * 60),
     });
+    // the card itself, where a QR's short reference finds it (card-v2 `cardRefOf`)
+    if (cardRefOf(fromB64url(b64))) {
+      await svc.api.send(cardRoomId(card.key), CARD_BODY + b64, 'action');
+    }
     await expire(svc);
     return { id: cardRoomId(card.key) };
+  };
+
+  /**
+   * The card a QR's short reference names, read once from its room with a
+   * throwaway identity: only the card whose bytes hash to the reference.
+   */
+  const fetchByRef = async (svc: PeopleService, r: Record<string, unknown>) => {
+    const ref = readCardRef(String(r['ref'] ?? ''));
+    if (!ref) {
+      return { found: false };
+    }
+    const gate = await deps.gate(CARD_DEFAULT_RELAY);
+    if (gate !== 'on') {
+      throw new PeopleNeedsRelay(gate);
+    }
+    const shell: CardV2 = {
+      kind: 'card',
+      revision: 0,
+      key: ref.key,
+      pairKa: ref.pairKa,
+      relay: CARD_DEFAULT_RELAY,
+      caps: 0,
+      created: ref.created,
+    };
+    const room = cardRoom(
+      '',
+      shell,
+      { gen: 0 },
+      { bytes: '', mine: false, contactId: '', shown: now(), state: 'waiting' },
+      false,
+    );
+    const records = await svc.readOnce(room, ephemeralIdentity(), presenceEpoch(ref.created * 60));
+    const b64 = records
+      .filter(m => m.author === ref.key && m.body.startsWith(CARD_BODY))
+      .map(m => m.body.slice(CARD_BODY.length))
+      .find(x => {
+        try {
+          return cardMatchesRef(fromB64url(x), ref);
+        } catch {
+          return false;
+        }
+      });
+    return b64 ? { found: true, card: b64 } : { found: false };
   };
 
   /** unanswered cards past their time: no longer watched, and gone from the list */
@@ -755,6 +806,7 @@ export const createCards = (deps: CardDeps) => {
   return {
     ops: {
       'card-open': (r: Record<string, unknown>, s: PeopleService) => open(s, r),
+      'card-fetch': (r: Record<string, unknown>, s: PeopleService) => fetchByRef(s, r),
       'card-mark': (r: Record<string, unknown>, s: PeopleService) => mark(s, r),
       'card-cancel': (r: Record<string, unknown>, s: PeopleService) =>
         solo(`cancel:${String(r['roomId'] ?? '')}`, () => cancel(s, r)),

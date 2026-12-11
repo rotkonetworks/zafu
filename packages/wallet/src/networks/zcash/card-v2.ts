@@ -441,3 +441,75 @@ export const fromB64url = (s: string): Uint8Array =>
   Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 export { b64url as cardB64 };
+
+/**
+ * A card reference: what finds a card in its own room (inception key, pair
+ * key, the minute it was made) and the first 16 bytes of the card's SHA-256,
+ * which the card found there must match - so a relay, or anyone who could
+ * forge the inception key, can withhold the card but never swap it. ~112
+ * characters behind `r.`, where a falconed-signed card is ~2.6 K: what a
+ * QR carries. Only for cards on the default relay, which the reference
+ * leaves out.
+ */
+export interface CardRef {
+  key: string;
+  pairKa: string;
+  created: number;
+  hash: string;
+}
+
+export const CARD_REF_PREFIX = 'r.';
+const REF_BYTES = 32 + 32 + 4 + 16;
+
+const cardHash = (bytes: Uint8Array): Uint8Array => sha256(bytes).slice(0, 16);
+
+/** the reference for a signed card, or null when it is not on the default relay */
+export const cardRefOf = (bytes: Uint8Array): string | null => {
+  const exact = exactCardV2(bytes);
+  const card = exact && readCardV2(exact);
+  if (!exact || !card || card.relay !== CARD_DEFAULT_RELAY) {
+    return null;
+  }
+  const out = new Uint8Array(REF_BYTES);
+  out.set(hexToBytes(card.key), 0);
+  out.set(hexToBytes(card.pairKa), 32);
+  new DataView(out.buffer).setUint32(64, card.created, false);
+  out.set(cardHash(exact), 68);
+  return CARD_REF_PREFIX + b64url(out);
+};
+
+/** a reference read back, or null */
+export const readCardRef = (s: string): CardRef | null => {
+  if (!s.startsWith(CARD_REF_PREFIX)) {
+    return null;
+  }
+  try {
+    const b = fromB64url(s.slice(CARD_REF_PREFIX.length));
+    if (b.length !== REF_BYTES) {
+      return null;
+    }
+    return {
+      key: bytesToHex(b.subarray(0, 32)),
+      pairKa: bytesToHex(b.subarray(32, 64)),
+      created: new DataView(b.buffer, b.byteOffset).getUint32(64, false),
+      hash: bytesToHex(b.subarray(68)),
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** the card is the one the reference names: it reads, and its bytes hash to the reference */
+export const cardMatchesRef = (bytes: Uint8Array, ref: CardRef): boolean => {
+  const exact = exactCardV2(bytes);
+  const card = exact && readCardV2(exact);
+  return (
+    !!exact &&
+    !!card &&
+    card.kind === 'card' &&
+    card.key === ref.key &&
+    card.pairKa === ref.pairKa &&
+    card.created === ref.created &&
+    bytesToHex(cardHash(exact)) === ref.hash
+  );
+};

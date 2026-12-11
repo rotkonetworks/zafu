@@ -19,7 +19,9 @@ import {
   CARD_DEFAULT_RELAY,
   Cap,
   CardExt,
+  cardRefOf,
   falconedKeyOf,
+  fromB64url,
   mikeKeyOf,
   setCardPqVerifier,
   answersOf,
@@ -418,7 +420,7 @@ describe('add a person', () => {
   });
 
   test('show, answer, confirm, done - then chat and an update', async () => {
-    const { alice, bob, aCard, aKey, bAnswer, bKey, clock } = setup();
+    const { alice, bob, carol, aCard, aKey, bAnswer, bKey, clock } = setup();
     await alice.op('card-open', { card: aCard, contactId: 'ken-id', gen: 0, j: 0 });
     expect(alice.room(cardRoomId(aKey))?.card?.state).toBe('waiting');
 
@@ -434,9 +436,18 @@ describe('add a person', () => {
 
     // what a link holder reads in the card's room: a sealed box, never the answer
     const bodies = await asLinkHolder(bob.service, aCard);
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]!.startsWith(SEALED_BODY)).toBe(true);
-    expect(bodies[0]).not.toContain(bAnswer);
+    // the card itself, which a QR's short reference finds, and one sealed answer
+    expect(bodies).toHaveLength(2);
+    expect(bodies).toContain(CARD_BODY + aCard);
+    const sealed = bodies.filter(b => b.startsWith(SEALED_BODY));
+    expect(sealed).toHaveLength(1);
+    expect(sealed[0]).not.toContain(bAnswer);
+
+    // a QR's reference fetches exactly that card; one naming another card finds nothing
+    const ref = cardRefOf(fromB64url(aCard))!;
+    expect(await carol.op('card-fetch', { ref })).toEqual({ found: true, card: aCard });
+    const other = cardRefOf(fromB64url(card(ALICE, 0, { zcash: '33'.repeat(43) })))!;
+    expect(await carol.op('card-fetch', { ref: other })).toEqual({ found: false });
 
     // A's pass reads the waiting card's room: the answer opens and verifies,
     // and waits for A; nothing becomes the person by itself
@@ -647,7 +658,10 @@ describe('add a person', () => {
     const old = card(ALICE, 0, { caps: Cap.chat | Cap.mailbox });
     await alice.op('card-open', { card: old, contactId: 'ken-id', gen: 0, j: 0 });
     await bob.op('card-answer', { theirs: old, answer: bAnswer, contactId: 'a-id', gen: 0, j: 3 });
-    expect(await asLinkHolder(bob.service, old)).toEqual([CARD_BODY + bAnswer]);
+    // the card itself (a QR's reference finds it there), then the plain answer
+    expect((await asLinkHolder(bob.service, old)).sort()).toEqual(
+      [CARD_BODY + old, CARD_BODY + bAnswer].sort(),
+    );
     clock.t += 60_000;
     await alice.service.open();
     expect(alice.room(cardRoomId(aKey))?.card?.answers).toMatchObject([
