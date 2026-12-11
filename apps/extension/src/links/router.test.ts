@@ -253,6 +253,15 @@ describe('open a screen', () => {
 describe('contact and join', () => {
   const card = 'A'.repeat(43) + '_-9';
 
+  it('reads a card signed by falconed too (~2.6 K characters), and refuses past 4000', () => {
+    const big = 'A'.repeat(3110);
+    expect(intent(`zafu:contact#${big}`)).toEqual({ kind: 'contact', card: big });
+    expect(intent(`zafu:contact#${'A'.repeat(4001)}`)).not.toEqual({
+      kind: 'contact',
+      card: 'A'.repeat(4001),
+    });
+  });
+
   it('reads a contact card after the #', () => {
     expect(intent(`zafu:contact#${card}`)).toEqual({ kind: 'contact', card });
     expect(intent(`https://zafu.pro/c#${card}`)).toEqual({ kind: 'contact', card });

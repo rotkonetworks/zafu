@@ -91,7 +91,8 @@ const FOREIGN_ADDRESS = /^[A-Za-z0-9._:-]{3,128}$/;
 const AMOUNT = /^(\d{1,12})(?:\.(\d{1,18}))?$/;
 /** a door code (`7-fern-dusk`), or an older zafu's four-part one, read so the join screen can say so */
 const ROOM_CODE = /^\d{1,3}(?:-[a-z]{2,12}){2,3}$/;
-const CARD = /^[A-Za-z0-9_-]{16,2048}$/;
+// a card signed by falconed too runs to ~2.4 KB at most (~3.1 K characters)
+const CARD = /^[A-Za-z0-9_-]{16,4000}$/;
 /** a penumbra base denom: `upenumbra`, `transfer/channel-4/uusdc`, ... */
 const DENOM = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,127}$/;
 const INDEX = /^\d{1,9}$/;
