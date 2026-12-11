@@ -6,6 +6,28 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.11.0
+
+A contact book with groups and favourites, gradual online visibility, and NU8 readiness.
+
+### People
+
+- Contacts can be pinned, grouped and tagged, with pending invites, address-only
+  entries, filters by persona and site, quick actions, merging, and one add-friend
+  hub. The encrypted backup moves to v3 to carry them.
+- Online visibility has four steps (off, pinned, groups, friends), wallet-wide or
+  per site, and lowering it withdraws presence at once.
+- Sign-in and discovery approvals can switch which identity a site sees.
+
+### Zcash
+
+- zafu recognises the NU8 network upgrade (branch id 0x42e13092) and reads the
+  upgrade name, height and protocol version a node reports.
+
+### Fixes
+
+- The sign-in approval shows the challenge again beside the scope selector.
+
 ## 29.10.0
 
 Per-wallet backup verification, unlimited wallets and pockets, and cleaner call blur.
