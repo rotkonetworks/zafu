@@ -256,10 +256,7 @@ describe('contact and join', () => {
   it('reads a card signed by falconed too (~2.6 K characters), and refuses past 4000', () => {
     const big = 'A'.repeat(3110);
     expect(intent(`zafu:contact#${big}`)).toEqual({ kind: 'contact', card: big });
-    expect(intent(`zafu:contact#${'A'.repeat(4001)}`)).not.toEqual({
-      kind: 'contact',
-      card: 'A'.repeat(4001),
-    });
+    expect(() => intent(`zafu:contact#${'A'.repeat(4001)}`)).toThrow(/can't be read/);
   });
 
   it('reads a contact card after the #', () => {
