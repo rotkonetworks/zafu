@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import {
   CARD_DEFAULT_RELAY,
@@ -32,6 +32,7 @@ vi.mock('@repo/mike-wasm', async importOriginal => {
   return { ...m, default: () => Promise.resolve(m.initSync({ module: wasm })) };
 });
 
+const { localExtStorage } = await import('@repo/storage-chrome/local');
 const { mikeKey } = await import('./mike');
 const { deriveRelationshipKeys, discoverySecret } = await import('./identity');
 const { deriveContactRootSecrets } = await import('./contact-discovery');
@@ -77,7 +78,19 @@ const secretOf = async (contact: ReturnType<typeof contactFrom>, phrase: string)
       .secret,
   );
 
+describe('pqContacts waits for its own switch', () => {
+  test('the old all-experiments switch does not turn it on: a MIKE contact stays out', async () => {
+    await localExtStorage.set('betaFeatures', true);
+    await localExtStorage.set('experiments', {});
+    const shown = await cardOf(PHRASE_A, 0, 'card', true);
+    const answer = await cardOf(PHRASE_B, 3, 'answer', true);
+    const onA = contactFrom('b-off', 'wa', 0, shown, answer);
+    expect((await deriveContactRootSecrets([onA], PHRASE_A, 'wa')).has('b-off')).toBe(false);
+  });
+});
+
 describe('discovery with pqContacts on', () => {
+  beforeAll(() => localExtStorage.set('experiments', { pqContacts: true }));
   test('both people reach one hybrid secret from the cards they exchanged', async () => {
     const shown = await cardOf(PHRASE_A, 0, 'card', true);
     const answer = await cardOf(PHRASE_B, 3, 'answer', true);
