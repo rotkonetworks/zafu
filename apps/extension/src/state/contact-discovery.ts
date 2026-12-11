@@ -165,41 +165,95 @@ export const deriveContactRootSecrets = async (
   mnemonic: string,
   walletId: string,
 ): Promise<Map<string, DiscoveryPeerKeys>> => {
+  const mikes = await mikeHalves(contacts, mnemonic, walletId);
+  try {
+    return rootSecretsWith(contacts, mnemonic, walletId, mikes);
+  } finally {
+    mikes?.forEach(m => m.shared.fill(0));
+  }
+};
+
+const linkOf = (c: Contact): string => {
+  const { rel, pairKa, zid } = c as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
+  return `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${c.pairMike ?? ''}`;
+};
+
+/**
+ * The MIKE halves the derivation below needs, worked out first: the wasm is
+ * async, and the derivation must not yield between zeroing an old secret and
+ * caching the new one. Nothing to do (no await at all) without a MIKE contact;
+ * `null` when there are some and the experiment is off.
+ */
+const mikeHalves = async (
+  contacts: readonly Contact[],
+  mnemonic: string,
+  walletId: string,
+): Promise<Map<string, MikeHalf> | null> => {
+  const want = contacts.filter(
+    c => c.pairMike && isMutual(c, walletId) && rootSecretCache.get(c.id)?.link !== linkOf(c),
+  );
+  const out = new Map<string, MikeHalf>();
+  if (!contacts.some(c => c.pairMike && isMutual(c, walletId))) {
+    return out;
+  }
+  const on = experimentIn(
+    {
+      experiments: await localExtStorage.get('experiments'),
+      betaFeatures: await localExtStorage.get('betaFeatures'),
+    },
+    'pqContacts',
+  );
+  if (!on) {
+    return null;
+  }
+  for (const c of want) {
+    const keys = deriveRelationshipKeys(mnemonic, c.rel!.gen, c.rel!.j);
+    try {
+      out.set(c.id, {
+        shared: await mikeShared(keys.mikeSeed, c.pairMike!),
+        mine: await mikeKey(keys.mikeSeed),
+        theirs: c.pairMike!,
+      });
+    } catch {
+      // an invalid stored MIKE key: this contact fails closed below
+    } finally {
+      keys.seed.fill(0);
+      keys.kaSeed.fill(0);
+      keys.mikeSeed.fill(0);
+      keys.xwingSeed.fill(0);
+    }
+  }
+  return out;
+};
+
+const rootSecretsWith = (
+  contacts: readonly Contact[],
+  mnemonic: string,
+  walletId: string,
+  mikes: Map<string, MikeHalf> | null,
+): Map<string, DiscoveryPeerKeys> => {
   const out = new Map<string, DiscoveryPeerKeys>();
   const liveIds = new Set<string>();
-  const mikeOn =
-    contacts.some(c => c.pairMike && isMutual(c, walletId)) &&
-    experimentIn(
-      {
-        experiments: await localExtStorage.get('experiments'),
-        betaFeatures: await localExtStorage.get('betaFeatures'),
-      },
-      'pqContacts',
-    );
   for (const contact of contacts) {
-    if (!isMutual(contact, walletId) || (contact.pairMike && !mikeOn)) {
+    if (!isMutual(contact, walletId) || (contact.pairMike && !mikes)) {
       continue;
     }
     const { rel, pairKa, zid } = contact as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
     liveIds.add(contact.id);
-    const link = `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${contact.pairMike ?? ''}`;
+    const link = linkOf(contact);
     const cached = rootSecretCache.get(contact.id);
     if (cached?.link === link) {
       out.set(contact.id, cached.peer);
       continue;
     }
     cached?.peer.secret.fill(0); // a new card - the old secret is dead
+    const mike = contact.pairMike ? mikes?.get(contact.id) : undefined;
     try {
+      if (contact.pairMike && !mike) {
+        throw new Error('no MIKE half');
+      }
       const keys = deriveRelationshipKeys(mnemonic, rel.gen, rel.j);
-      let mike: MikeHalf | undefined;
       try {
-        if (contact.pairMike) {
-          mike = {
-            shared: await mikeShared(keys.mikeSeed, contact.pairMike),
-            mine: await mikeKey(keys.mikeSeed),
-            theirs: contact.pairMike,
-          };
-        }
         const peer: DiscoveryPeerKeys = {
           secret: discoverySecret(keys.kaSeed, pairKa, keys.xid, xidOf(zid), mike),
           myPubHex: keys.kaPublicKey,
@@ -212,7 +266,6 @@ export const deriveContactRootSecrets = async (
         keys.kaSeed.fill(0);
         keys.mikeSeed.fill(0);
         keys.xwingSeed.fill(0);
-        mike?.shared.fill(0);
       }
     } catch {
       // a malformed stored key: fail closed for this contact only
