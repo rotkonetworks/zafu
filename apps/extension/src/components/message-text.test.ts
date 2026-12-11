@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { splitPaymentLinks } from './message-text';
+import { splitLinks } from './message-text';
 
 const T = 't1PTs8DQifJxg6HmUq7AgYYFNkbyQa1zjgf';
 
-describe('splitPaymentLinks', () => {
+describe('splitLinks', () => {
   it('pulls a payment link out of a sentence, without its trailing punctuation', () => {
-    expect(splitPaymentLinks(`pay me here: zcash:${T}?amount=0.5. thanks`)).toEqual([
+    expect(splitLinks(`pay me here: zcash:${T}?amount=0.5. thanks`)).toEqual([
       'pay me here: ',
       { uri: `zcash:${T}?amount=0.5` },
       '. thanks',
@@ -13,19 +13,31 @@ describe('splitPaymentLinks', () => {
   });
 
   it('handles several links and none', () => {
-    expect(splitPaymentLinks(`zcash:${T} or ZCASH:${T}?amount=1`)).toEqual([
+    expect(splitLinks(`zcash:${T} or ZCASH:${T}?amount=1`)).toEqual([
       { uri: `zcash:${T}` },
       ' or ',
       { uri: `ZCASH:${T}?amount=1` },
     ]);
-    expect(splitPaymentLinks('no links here')).toEqual(['no links here']);
+    expect(splitLinks('no links here')).toEqual(['no links here']);
   });
 
   it('pulls out zafu: links too', () => {
-    expect(splitPaymentLinks('swap here: zafu:swap?from=eth&to=zec.')).toEqual([
+    expect(splitLinks('swap here: zafu:swap?from=eth&to=zec.')).toEqual([
       'swap here: ',
       { uri: 'zafu:swap?from=eth&to=zec' },
       '.',
     ]);
+  });
+
+  it("pulls out an https link, as a site's invite carries it", () => {
+    expect(splitLinks('join my enclave · https://09396cbf.tee.rotko.net/join/7.')).toEqual([
+      'join my enclave · ',
+      { uri: 'https://09396cbf.tee.rotko.net/join/7' },
+      '.',
+    ]);
+  });
+
+  it('leaves a plain http link as text', () => {
+    expect(splitLinks('see http://example.com')).toEqual(['see http://example.com']);
   });
 });
