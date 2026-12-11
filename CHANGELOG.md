@@ -6,6 +6,33 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.11.0
+
+A contact book, Zcash NU8, and the signing challenge stays on screen.
+
+### Contacts
+
+- Pin favorites, group and tag people, merge duplicates, and keep pending
+  invites and address-only entries in their own sections. Add Friend is one
+  place. The encrypted contact backup is version 3.
+- A sign or discovery request can use a per-site key or a cross-site key, and
+  the sites page can switch that choice.
+- Online visibility is invisible, pinned, groups, or friends. Set it for the
+  whole wallet or for one site. Dropping a step withdraws presence immediately.
+  A site learns a contact's site handle only when that site already introduced
+  them.
+
+### Zcash
+
+- The wallet accepts the NU8 branch id and the lightwalletd upgrade name,
+  height, and protocol version that come with it. The signing module was
+  rebuilt for that upgrade.
+
+### Signing
+
+- The challenge stays on the sign approval screen next to the per-site and
+  cross-site selector.
+
 ## 29.10.0
 
 Per-wallet backup verification, unlimited wallets and pockets, and cleaner call blur.

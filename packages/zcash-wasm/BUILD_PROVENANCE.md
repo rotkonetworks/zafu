@@ -182,7 +182,7 @@ commitment_bundle_json, next_delegation_state_json }` (no `shares`) and
 - source repo: zcli worktree `/steam/rotko/zcli-nu8`, branch `spike/nu8-crates`,
   rev `82c278d` (based on `master` `96ff05a`, with `zakura-*` bumped to
   `=7.0.0-alpha.2`, `zakura-pczt = "=0.2.0-alpha.1"`, `zakura-zcash-script =
-  "=0.0.4-alpha.2"`, and `frostito` on `common-7` `c12bc76`).
+"=0.0.4-alpha.2"`, and `frostito` on `common-7` `c12bc76`).
 - why: Phase 1 NU8 readiness - compiles in `BranchId::Nu8` (`0x42e13092`) with
   `activation_height = None`, extends `NodeParams` with allowlisted,
   forward-only NU8 activation past NU7 (`3,543,405` mainnet / `4,465,026`
