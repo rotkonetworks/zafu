@@ -1,77 +1,16 @@
-import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Row, RowGroup } from '@repo/ui/components/ui/row';
-import { Sheet } from '@repo/ui/components/ui/sheet';
+import { Row } from '@repo/ui/components/ui/row';
 import { useStore } from '../../../state';
 import { selectEnabledNetworks } from '../../../state/keyring';
-import { useDisableNetwork, useEnableNetwork } from '../../../hooks/enable-network';
-import { NETWORK_BLURB } from '../../../components/network-sheet';
-import { getNetwork, getSubnetworks, getTopLevelNetworks } from '../../../config/networks';
 import { DEFAULT_RELAY_URL } from '../../../config/multisig-relay';
 import { relayHost } from '../../../config/people-relay';
 import { IS_BETA_BUILD, LEDGER_TRANSPARENT_ENABLED } from '../../../config/feature-flags';
-import { useExperiment } from '../../../hooks/experiments';
 import { openPageInTab } from '../../../utils/popup-detection';
 import { PagePath } from '../../page/paths';
 import { usePopupNav } from '../../../utils/navigate';
 import { PopupPath } from '../paths';
 import { Section, SettingsScreen } from './settings-screen';
-import { isZigner, networkNames } from './settings-status';
-import { useExplain, type ExplainId } from './settings-explain';
-
-const isTestnet = (n: string) => n.endsWith('-testnet');
-
-/** the one place a network turns on or off; its node and chains live on its own screen */
-const NetworksRow = () => {
-  const enabled = useStore(useShallow(selectEnabledNetworks));
-  const disable = useDisableNetwork();
-  const enable = useEnableNetwork();
-  const [open, setOpen] = useState(false);
-  const beta = useExperiment('hyperliquid');
-  const { explainProps, sheet } = useExplain();
-  return (
-    <>
-      {/* no-explain: opens the switches, and each of them explains itself */}
-      <Row
-        type='value'
-        label='networks'
-        description='a network that is off is never contacted'
-        value={networkNames(enabled).join(' · ') || 'none on'}
-        onPress={() => setOpen(true)}
-      />
-      <Sheet open={open} onOpenChange={setOpen} title='networks'>
-        <RowGroup>
-          {/* a network's own testnet sits right under it while it is on; its other
-              subnetworks (penumbra's ibc chains) are destinations, not switches here */}
-          {getTopLevelNetworks(beta, enabled).flatMap(n => [
-            <Row
-              key={n}
-              type='toggle'
-              label={getNetwork(n).name}
-              description={NETWORK_BLURB[n]}
-              checked={enabled.includes(n)}
-              onChange={on => void (on ? enable(n) : disable(n))}
-              {...explainProps(`network.${n}Enable` as ExplainId)}
-            />,
-            ...(enabled.includes(n) ? getSubnetworks(n).filter(isTestnet) : []).map(sub => (
-              <Row
-                key={sub}
-                type='toggle'
-                className='pl-8'
-                label='testnet'
-                description={NETWORK_BLURB[sub]}
-                checked={enabled.includes(sub)}
-                onChange={on => void (on ? enable(sub) : disable(sub))}
-                {...explainProps(`network.${sub}Enable` as ExplainId)}
-              />
-            )),
-          ])}
-        </RowGroup>
-      </Sheet>
-      {sheet}
-    </>
-  );
-};
+import { isZigner } from './settings-status';
 
 /** the relays this computer's multisig wallets meet on */
 const selectMultisigRelays = (s: Parameters<typeof selectEnabledNetworks>[0]) =>
@@ -83,7 +22,7 @@ const selectMultisigRelays = (s: Parameters<typeof selectEnabledNetworks>[0]) =>
     ),
   ].join(', ');
 
-/** wallets and devices (SetDevices.dc.html) */
+/** wallets and the signers that hold their keys */
 export const SettingsDevicesHome = () => {
   const navigate = usePopupNav();
   const keyInfos = useStore(s => s.keyRing.keyInfos);
@@ -96,12 +35,7 @@ export const SettingsDevicesHome = () => {
   );
 
   return (
-    <SettingsScreen
-      title='wallets and devices'
-      category='devices'
-      home
-      backPath={PopupPath.SETTINGS}
-    >
+    <SettingsScreen title='wallets' category='devices' home backPath={PopupPath.SETTINGS}>
       <div className='flex flex-col gap-4'>
         <Section title='wallets'>
           <Row
@@ -112,16 +46,6 @@ export const SettingsDevicesHome = () => {
             preload={PopupPath.SETTINGS_WALLETS}
             onPress={() => navigate(PopupPath.SETTINGS_WALLETS)}
           />
-          <NetworksRow />
-          {enabled.includes('penumbra') && (
-            <Row
-              type='screen'
-              label='penumbra'
-              description='node, ibc chains, sync while closed'
-              preload={PopupPath.SETTINGS_PENUMBRA_NETWORK}
-              onPress={() => navigate(PopupPath.SETTINGS_PENUMBRA_NETWORK)}
-            />
-          )}
         </Section>
         <Section title='signers'>
           <Row
@@ -170,16 +94,6 @@ export const SettingsDevicesHome = () => {
               onPress={() => navigate(PopupPath.MULTISIG)}
             />
           )}
-        </Section>
-        <Section title='zafu'>
-          <Row
-            type='value'
-            label='about'
-            description='version and source'
-            value={chrome.runtime.getManifest().version}
-            preload={PopupPath.SETTINGS_ABOUT}
-            onPress={() => navigate(PopupPath.SETTINGS_ABOUT)}
-          />
         </Section>
       </div>
     </SettingsScreen>

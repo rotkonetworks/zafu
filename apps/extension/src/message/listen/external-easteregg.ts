@@ -43,7 +43,12 @@ import {
   isOptinPending,
   modeFromOptin,
 } from '../../utils/capability-decision';
-import { hasCapability, isDenied, type Capability } from '@repo/storage-chrome/capabilities';
+import {
+  hasCapability,
+  isDenied,
+  REQUESTABLE,
+  type Capability,
+} from '@repo/storage-chrome/capabilities';
 import {
   nextHdIndex,
   checkAndBumpFreshAddressRateLimit,
@@ -450,19 +455,6 @@ async function seedWalletReceiveAddress(
   );
   return fixOrchardAddress(raw, mainnet);
 }
-
-/**
- * What a site may ask for: the capabilities something checks today. The rest
- * (send_tx, export_fvk, view_*, auto_sign) gate nothing yet, and a grant banked
- * now would quietly arm whatever a later build hangs on them.
- */
-const REQUESTABLE: ReadonlySet<Capability> = new Set([
-  'connect',
-  'sign_identity',
-  'frost',
-  'passkey',
-  'encrypt',
-]);
 
 const REJECT_FLOOR_MS = 30;
 async function requireCapability(

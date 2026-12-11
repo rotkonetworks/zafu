@@ -5,8 +5,6 @@ import type { ZcashWalletJson } from '../../../state/wallets';
 import { NETWORKS } from '../../../config/networks';
 import { selectChosenZcashBackend } from '../../../state/networks';
 import { ZCASH_BACKENDS } from '../../../state/keyring/zcash-backend';
-import { defaultZcashEndpoint } from '../../../config/zcash-endpoints';
-import { hostOf } from '../../../net/destination';
 
 /** live one-line status for each settings group, from local state only - nothing here asks a server */
 
@@ -67,25 +65,32 @@ export const selectZcashOpenings = (s: AllSlices): number => {
 };
 
 /** the host of the zcash node: the one who sees you sync */
-export const selectZcashNodeHost = (s: AllSlices): string =>
-  hostOf(s.networks.networks.zcash.endpoint || defaultZcashEndpoint().url) ?? 'auto';
-
-/** destinations on: undefined until the policy view is read */
-export const networkStatus = (destinations: number | undefined, sites: number): Status => ({
-  text: [
+/**
+ * networks: which are on, then how much goes out. `destinations` is undefined
+ * until the policy view is read; a zcash setting that tells the node more is
+ * the one warning.
+ */
+export const networkStatus = (
+  names: readonly string[],
+  destinations: number | undefined,
+  lessPrivate: number,
+): Status => {
+  const text = [
+    names.length ? `${names.join(', ')} on` : 'no networks on',
     destinations !== undefined && plural(destinations, 'destination') + ' on',
-    sites ? `${plural(sites, 'site')} connected` : 'no sites connected',
   ]
     .filter(Boolean)
-    .join(' · '),
+    .join(' · ');
+  return lessPrivate
+    ? { text: `${text} · `, warn: `${plural(lessPrivate, 'setting')} less private` }
+    : { text };
+};
+
+export const sitesStatus = (connected: number): Status => ({
+  text: connected ? `${plural(connected, 'site')} connected` : 'no sites connected',
 });
 
-export const zcashStatus = (on: boolean, node: string, openings: number): Status =>
-  !on
-    ? { text: 'off · turn on under wallets and devices' }
-    : openings
-      ? { text: `${node} · `, warn: `${plural(openings, 'setting')} less private` }
-      : { text: `${node} · private defaults` };
+export const featuresStatus = (on: number): Status => ({ text: on ? `${on} on` : 'all off' });
 
 export const peopleStatus = (
   identity: boolean,
@@ -112,16 +117,6 @@ export const isZigner = (k: KeyInfo) =>
 
 export const selectZignerPaired = (s: AllSlices) => s.keyRing.keyInfos.some(isZigner);
 
-export const devicesStatus = (
-  wallets: number,
-  zigner: boolean,
-  networks: readonly string[],
-): Status => ({
-  text: [
-    plural(wallets, 'wallet'),
-    zigner && 'zigner paired',
-    networks.length ? `${networks.join(', ')} on` : 'no networks on',
-  ]
-    .filter(Boolean)
-    .join(' · '),
+export const devicesStatus = (wallets: number, zigner: boolean): Status => ({
+  text: [plural(wallets, 'wallet'), zigner && 'zigner paired'].filter(Boolean).join(' · '),
 });

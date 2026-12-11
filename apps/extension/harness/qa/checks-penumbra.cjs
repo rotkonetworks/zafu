@@ -3,7 +3,7 @@ const L = require('./lib.cjs');
 
 const PEN = /penumbra\.rotko\.net/;
 const setPenumbra = async (z, on) => {
-  const pg = await z.open('/settings/devices', 'popup.html', 1500);
+  const pg = await z.open('/settings/network', 'popup.html', 1500);
   await pg
     .getByRole('button', { name: /^networks/ })
     .first()

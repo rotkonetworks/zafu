@@ -51,9 +51,11 @@ export const SCREENS = {
   'settings/people': PopupPath.SETTINGS_PEOPLE,
   'settings/display': PopupPath.SETTINGS_DISPLAY,
   'settings/devices': PopupPath.SETTINGS_DEVICES,
+  'settings/sites': PopupPath.SETTINGS_SITES,
+  'settings/features': PopupPath.SETTINGS_FEATURES,
   'settings/about': PopupPath.SETTINGS_ABOUT,
-  // names from before the six groups, each landing in its new home
-  'settings/networks': PopupPath.SETTINGS_DEVICES,
+  // names from before the groups, each landing in its new home
+  'settings/networks': PopupPath.SETTINGS_NETWORK,
   'settings/networks/zcash': PopupPath.SETTINGS_ZCASH_NETWORK,
   'settings/networks/penumbra': PopupPath.SETTINGS_PENUMBRA_NETWORK,
   'settings/privacy': PopupPath.SETTINGS_NETWORK,

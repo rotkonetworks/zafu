@@ -7,12 +7,12 @@ import {
   displayStatus,
   networkNames,
   networkStatus,
+  featuresStatus,
+  sitesStatus,
   peopleStatus,
   securityStatus,
-  selectZcashNodeHost,
   selectZcashOpenings,
   unbackedSeats,
-  zcashStatus,
 } from './settings-status';
 
 const seat = (multisig: Partial<NonNullable<ZcashWalletJson['multisig']>>) =>
@@ -42,29 +42,24 @@ describe('settings status lines', () => {
   });
 
   it('reads each group plainly, from real values', () => {
-    expect(networkStatus(9, 3).text).toBe('9 destinations on · 3 sites connected');
-    expect(networkStatus(1, 0).text).toBe('1 destination on · no sites connected');
-    // the policy view is read once; until then only the sites show
-    expect(networkStatus(undefined, 1).text).toBe('1 site connected');
-    expect(zcashStatus(true, 'zcash.rotko.net', 0)).toEqual({
-      text: 'zcash.rotko.net · private defaults',
-    });
-    expect(zcashStatus(true, 'zcash.rotko.net', 2)).toEqual({
-      text: 'zcash.rotko.net · ',
+    expect(networkStatus(['zcash'], 9, 0).text).toBe('zcash on · 9 destinations on');
+    // the policy view is read once; until then only the networks show
+    expect(networkStatus([], undefined, 0).text).toBe('no networks on');
+    expect(networkStatus(['zcash', 'penumbra'], 1, 2)).toEqual({
+      text: 'zcash, penumbra on · 1 destination on · ',
       warn: '2 settings less private',
     });
-    expect(zcashStatus(false, 'zcash.rotko.net', 2).text).toBe(
-      'off · turn on under wallets and devices',
-    );
+    expect(sitesStatus(3).text).toBe('3 sites connected');
+    expect(sitesStatus(0).text).toBe('no sites connected');
+    expect(featuresStatus(2).text).toBe('2 on');
+    expect(featuresStatus(0).text).toBe('all off');
     expect(peopleStatus(true, true, 'off').text).toBe('discovery on · zcash.me off');
     expect(peopleStatus(true, false, undefined).text).toBe('discovery off');
     expect(peopleStatus(false, true, 'off').text).toBe('zid off');
     expect(displayStatus('sumi', false).text).toBe('sumi · balances shown');
     expect(displayStatus('washi', true).text).toBe('washi · balances hidden');
-    expect(devicesStatus(2, true, networkNames(['zcash', 'penumbra'])).text).toBe(
-      '2 wallets · zigner paired · zcash, penumbra on',
-    );
-    expect(devicesStatus(1, false, []).text).toBe('1 wallet · no networks on');
+    expect(devicesStatus(2, true).text).toBe('2 wallets · zigner paired');
+    expect(devicesStatus(1, false).text).toBe('1 wallet');
     expect(networkNames(['zcash', 'penumbra', 'noble', 'osmosis'])).toEqual(['zcash', 'penumbra']);
   });
 
@@ -99,12 +94,5 @@ describe('settings status lines', () => {
         state({}, ['zcash'], { backend: 'lightwalletd', memoSyncStrategy: 'fast' } as never),
       ),
     ).toBe(0);
-  });
-
-  it('names the zcash node by the host that sees you sync', () => {
-    expect(selectZcashNodeHost(state({}, ['zcash'], { endpoint: 'https://zec.rocks:443' }))).toBe(
-      'zec.rocks',
-    );
-    expect(selectZcashNodeHost(state({}, ['zcash']))).not.toBe('auto');
   });
 });

@@ -55,8 +55,8 @@ module.exports = {
       const z = await L.launch(c.dist);
       try {
         await L.importSeed(z, L.genPhrase(24));
-        const pg = await z.open('/settings/devices', 'popup.html', 1500);
-        await L.clickText(pg, 'about');
+        const pg = await z.open('/settings', 'popup.html', 1500);
+        await L.clickText(pg, 'rotko networks', { exact: false });
         await pg.waitForTimeout(1200);
         await c.shot(pg, 'about');
         const t = await L.text(pg);

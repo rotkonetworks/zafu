@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react';
-import { Row } from '@repo/ui/components/ui/row';
 import { useStore } from '../../../state';
 import { useDestinationsOn } from './use-stored';
 import { usePopupNav } from '../../../utils/navigate';
 import { PopupPath } from '../paths';
 import { Section, SettingsScreen } from './settings-screen';
-import { ApprovalsRow } from './settings-appearance';
-import { selectConnectedSiteCount } from './settings-status';
+import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { Row, RowGroup } from '@repo/ui/components/ui/row';
+import { Sheet } from '@repo/ui/components/ui/sheet';
+import { networkNames } from './settings-status';
+import { selectEnabledNetworks } from '../../../state/keyring';
+import { useDisableNetwork, useEnableNetwork } from '../../../hooks/enable-network';
+import { NETWORK_BLURB } from '../../../components/network-sheet';
+import { getNetwork, getSubnetworks, getTopLevelNetworks } from '../../../config/networks';
+import { useExperiment } from '../../../hooks/experiments';
 import { useExplain, type ExplainId } from './settings-explain';
 import { DiscoveryRelayRow, PeopleRelayRow, useDiscoveryOn } from './relay-rows';
 
@@ -54,50 +61,87 @@ const DiscoveryRelay: NetworkRow = ({ explainProps }) => {
   ) : null;
 };
 
-const SitesRow: NetworkRow = () => {
-  const navigate = usePopupNav();
+const isTestnet = (n: string) => n.endsWith('-testnet');
+
+/** the one place a network turns on or off; its node and chains live on its own screen */
+const NetworkSwitches: NetworkRow = () => {
+  const enabled = useStore(useShallow(selectEnabledNetworks));
+  const disable = useDisableNetwork();
+  const enable = useEnableNetwork();
+  const [open, setOpen] = useState(false);
+  const beta = useExperiment('hyperliquid');
+  const { explainProps, sheet } = useExplain();
   return (
-    <Row
-      type='value'
-      label='connected sites'
-      description='a site sees only what you approve'
-      value={String(useStore(selectConnectedSiteCount))}
-      preload={PopupPath.SETTINGS_CONNECTED_SITES}
-      onPress={() => navigate(PopupPath.SETTINGS_CONNECTED_SITES)}
-    />
+    <>
+      {/* no-explain: opens the switches, and each of them explains itself */}
+      <Row
+        type='value'
+        label='networks'
+        description='a network that is off is never contacted'
+        value={networkNames(enabled).join(' · ') || 'none on'}
+        onPress={() => setOpen(true)}
+      />
+      <Sheet open={open} onOpenChange={setOpen} title='networks'>
+        <RowGroup>
+          {/* a network's own testnet sits right under it while it is on; its other
+              subnetworks (penumbra's ibc chains) are destinations, not switches here */}
+          {getTopLevelNetworks(beta, enabled).flatMap(n => [
+            <Row
+              key={n}
+              type='toggle'
+              label={getNetwork(n).name}
+              description={NETWORK_BLURB[n]}
+              checked={enabled.includes(n)}
+              onChange={on => void (on ? enable(n) : disable(n))}
+              {...explainProps(`network.${n}Enable` as ExplainId)}
+            />,
+            ...(enabled.includes(n) ? getSubnetworks(n).filter(isTestnet) : []).map(sub => (
+              <Row
+                key={sub}
+                type='toggle'
+                className='pl-8'
+                label='testnet'
+                description={NETWORK_BLURB[sub]}
+                checked={enabled.includes(sub)}
+                onChange={on => void (on ? enable(sub) : disable(sub))}
+                {...explainProps(`network.${sub}Enable` as ExplainId)}
+              />
+            )),
+          ])}
+        </RowGroup>
+      </Sheet>
+      {sheet}
+    </>
   );
 };
 
-const FeaturesRow: NetworkRow = () => {
+/** a network's node, sync and chains, while it is on */
+const NETWORK_SCREENS: readonly { id: string; path: PopupPath; description: string }[] = [
+  {
+    id: 'zcash',
+    path: PopupPath.SETTINGS_ZCASH_NETWORK,
+    description: 'node, what it learns, voting',
+  },
+  {
+    id: 'penumbra',
+    path: PopupPath.SETTINGS_PENUMBRA_NETWORK,
+    description: 'node, ibc chains, sync while closed',
+  },
+];
+
+const NetworkScreens: NetworkRow = () => {
   const navigate = usePopupNav();
-  return (
+  const enabled = useStore(useShallow(selectEnabledNetworks));
+  return NETWORK_SCREENS.filter(n => enabled.includes(n.id)).map(n => (
     <Row
+      key={n.id}
       type='screen'
-      label='what sites may ask'
-      description='ask, on or off for each kind of request'
-      preload={PopupPath.SETTINGS_FEATURES}
-      onPress={() => navigate(PopupPath.SETTINGS_FEATURES)}
+      label={`${n.id} settings`}
+      description={n.description}
+      preload={n.path}
+      onPress={() => navigate(n.path)}
     />
-  );
-};
-
-const Approvals: NetworkRow = ({ explainProps }) => (
-  <ApprovalsRow description='nobody else sees this' {...explainProps('appearance.approvals')} />
-);
-
-const ZafuLinksRow: NetworkRow = ({ explainProps }) => {
-  const on = useStore(s => s.privacy.settings.openZafuLinks);
-  const setSetting = useStore(s => s.privacy.setSetting);
-  return (
-    <Row
-      type='toggle'
-      label='open zafu: links'
-      description='a page can fill a screen · you review it'
-      checked={on}
-      onChange={v => void setSetting('openZafuLinks', v)}
-      {...explainProps('privacy.zafuLinks')}
-    />
-  );
+  ));
 };
 
 /**
@@ -105,16 +149,16 @@ const ZafuLinksRow: NetworkRow = ({ explainProps }) => {
  * empty (and so not drawn) until "send over nym" (#84) adds its row there.
  */
 const SECTIONS: readonly { title: string; rows: readonly NetworkRow[] }[] = [
+  { title: 'networks', rows: [NetworkSwitches, NetworkScreens] },
   { title: 'how zafu goes out', rows: [] },
   { title: 'destinations', rows: [TalksToRow, ContactedRow, PeopleRelay, DiscoveryRelay] },
-  { title: 'sites', rows: [SitesRow, FeaturesRow, Approvals, ZafuLinksRow] },
 ];
 
-/** network: who sees you online (SetNetworks.dc.html) */
+/** networks: which are on, and who sees you online (SetNetworks.dc.html) */
 export const SettingsNetwork = () => {
   const { explainProps, sheet } = useExplain();
   return (
-    <SettingsScreen title='network' category='network' home backPath={PopupPath.SETTINGS}>
+    <SettingsScreen title='networks' category='network' home backPath={PopupPath.SETTINGS}>
       <div className='flex flex-col gap-4'>
         {SECTIONS.filter(s => s.rows.length).map(s => (
           <Section key={s.title} title={s.title}>

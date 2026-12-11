@@ -25,7 +25,7 @@ interface Tile {
   path: string;
   /** opens its own tab: a gold tile with the out-arrow */
   page?: () => void;
-  /** an experiment: shown only while it is on (settings > about) */
+  /** an experiment: shown only while it is on (settings > features) */
   experiment?: Experiment;
 }
 

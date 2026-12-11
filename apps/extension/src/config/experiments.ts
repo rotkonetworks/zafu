@@ -1,7 +1,7 @@
 /**
  * Experiments: what is built but not yet proven on real devices, with real
  * counterparties or with real funds. Each has its own switch (settings >
- * about > experimental features). Off is off in the code too: its routes,
+ * features). Off is off in the code too: its routes,
  * links, doors, page and preloads refuse, so an experiment nobody turned on
  * adds nothing a page or a link could reach. Plain local storage, so every
  * page and the worker read it while locked; it rides the settings backup.

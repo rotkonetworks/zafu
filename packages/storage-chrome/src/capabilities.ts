@@ -77,6 +77,19 @@ export const CAPABILITY_META: Record<
   },
 };
 
+/**
+ * What a site may ask for: the capabilities something checks today. The rest
+ * (send_tx, export_fvk, view_*, auto_sign) gate nothing yet, and a grant banked
+ * now would quietly arm whatever a later build hangs on them.
+ */
+export const REQUESTABLE: ReadonlySet<Capability> = new Set<Capability>([
+  'connect',
+  'sign_identity',
+  'frost',
+  'passkey',
+  'encrypt',
+]);
+
 export interface OriginPermissions {
   origin: string;
   granted: Capability[];

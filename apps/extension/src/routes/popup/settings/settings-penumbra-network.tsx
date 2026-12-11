@@ -18,7 +18,6 @@ import { resyncPenumbraFromStart } from '../../../services/penumbra-resync';
 import { PopupPath } from '../paths';
 import { Section, SettingsScreen } from './settings-screen';
 import { NodeSheet } from './node-sheet';
-import { KeplrCompatToggle } from './keplr-compat-toggle';
 import { useExplain } from './settings-explain';
 import { RpcPoolSheet } from './transparent-chain-endpoints';
 
@@ -113,7 +112,7 @@ export const SettingsPenumbraNetwork = () => {
   const sheet = (o: Open) => (next: boolean) => setOpen(next ? o : null);
 
   return (
-    <SettingsScreen title='penumbra' category='devices' backPath={PopupPath.SETTINGS_DEVICES}>
+    <SettingsScreen title='penumbra' category='network' backPath={PopupPath.SETTINGS_NETWORK}>
       <div className='flex flex-col gap-4'>
         {resyncing && (
           <StatusSlot tone='gold' progress={progress ? progressPercent : undefined}>
@@ -203,9 +202,6 @@ export const SettingsPenumbraNetwork = () => {
               {...explainProps('network.ibcChainToggle')}
             />
           ))}
-        </RowGroup>
-        <RowGroup>
-          <KeplrCompatToggle {...explainProps('devices.actAsKeplr')} />
         </RowGroup>
       </Sheet>
 
