@@ -623,6 +623,7 @@ export async function nukeAllWalletData(
 ): Promise<void> {
   await session.remove('passwordKey');
   await session.remove('identityKeys');
+  await session.remove('mikeShared');
   // grace must never outlive the unlock
   await session.remove('signGraceUntil');
   await session.remove('swapUnlock');

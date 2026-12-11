@@ -27,7 +27,7 @@
  */
 
 import { x25519 } from '@noble/curves/ed25519';
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import {
   ContactRelay,
   PRESENCE_BLOB_BYTES,
@@ -49,6 +49,7 @@ import {
   type OnlineVisibility,
 } from './identity';
 import { localExtStorage } from '@repo/storage-chrome/local';
+import { sessionExtStorage } from '@repo/storage-chrome/session';
 import { fromB64url, mikeKeyOf, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
 import { experimentIn } from '../config/experiments';
 import { mikeKey, mikeShared } from './mike';
@@ -229,14 +230,24 @@ const mikeHalves = async (
   if (!on) {
     return null;
   }
+  const held = (await sessionExtStorage.get('mikeShared')) ?? {};
+  let added = false;
   for (const c of want) {
     const keys = deriveRelationshipKeys(mnemonic, c.rel!.gen, c.rel!.j);
+    const theirs = mikeOf(c)!;
+    // the slot names the relationship (by its public X25519 key) and their key
+    const slot = bytesToHex(sha256(new TextEncoder().encode(`${keys.kaPublicKey}:${theirs}`)));
     try {
-      out.set(c.id, {
-        shared: await mikeShared(keys.mikeSeed, mikeOf(c)!),
-        mine: await mikeKey(keys.mikeSeed),
-        theirs: mikeOf(c)!,
-      });
+      const kept = held[slot]?.split(':');
+      const [shared, mine] =
+        kept?.length === 2
+          ? [hexToBytes(kept[0]!), kept[1]!]
+          : [await mikeShared(keys.mikeSeed, theirs), await mikeKey(keys.mikeSeed)];
+      if (!kept) {
+        held[slot] = `${bytesToHex(shared)}:${mine}`;
+        added = true;
+      }
+      out.set(c.id, { shared, mine, theirs });
     } catch {
       // an invalid stored MIKE key: this contact fails closed below
     } finally {
@@ -245,6 +256,9 @@ const mikeHalves = async (
       keys.mikeSeed.fill(0);
       keys.xwingSeed.fill(0);
     }
+  }
+  if (added) {
+    await sessionExtStorage.set('mikeShared', held);
   }
   return out;
 };

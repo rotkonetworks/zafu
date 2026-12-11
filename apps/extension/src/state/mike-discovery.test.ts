@@ -34,6 +34,7 @@ vi.mock('@repo/mike-wasm', async importOriginal => {
 });
 
 const { localExtStorage } = await import('@repo/storage-chrome/local');
+const { sessionExtStorage } = await import('@repo/storage-chrome/session');
 const { mikeKey } = await import('./mike');
 const { deriveRelationshipKeys, discoverySecret } = await import('./identity');
 const { deriveContactRootSecrets } = await import('./contact-discovery');
@@ -114,6 +115,9 @@ describe('discovery with pqContacts on', () => {
 
     const [ab, ba] = [await secretOf(onA, PHRASE_A), await secretOf(onB, PHRASE_B)];
     expect(ab).toBe(ba);
+    // a woken worker finds the MIKE work in session storage, not redone
+    const held = (await sessionExtStorage.get('mikeShared')) ?? {};
+    expect(Object.keys(held).length).toBeGreaterThanOrEqual(2);
     const a = deriveRelationshipKeys(PHRASE_A, 0, 0);
     expect(ab).not.toBe(bytesToHex(discoverySecret(a.kaSeed, answer.card.pairKa, a.xid, onA.zid)));
   });

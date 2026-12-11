@@ -760,6 +760,7 @@ chrome.alarms.onAlarm.addListener(async alarm => {
         await chrome.storage.session.remove([
           'passwordKey',
           'identityKeys',
+          'mikeShared',
           'signGraceUntil',
           'swapUnlock',
           'retiredPasswordKey',
