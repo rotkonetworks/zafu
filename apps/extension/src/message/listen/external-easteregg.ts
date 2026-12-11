@@ -38,6 +38,7 @@ import {
   denyCapability,
 } from '@repo/storage-chrome/origin';
 import { getCapabilityMode, setCapabilityMode } from '../../state/capability-modes';
+import { passkeyOffered } from '../../state/passkey-offer';
 import {
   decideCapabilityUse,
   isOptinPending,
@@ -1512,8 +1513,6 @@ export const externalMessageListener = (
     // grant only means "this site may ask"; it never signs on its own.
 
     case 'zafu_passkey_create': {
-      // the click that asked rides this message: open the panel now, nothing awaited yet
-      openPanelOnGesture(sender);
       const {
         rpId,
         userId: userIdHex,
@@ -1531,6 +1530,11 @@ export const externalMessageListener = (
         return true;
       }
       const origin = sender.origin;
+      // the click that asked rides this message: open the panel now, nothing
+      // awaited yet, and only when zafu would show a screen
+      if (passkeyOffered('create', origin, rpId)) {
+        openPanelOnGesture(sender);
+      }
       void (async () => {
         try {
           // the full suffix list loads only when a site asks for a passkey
@@ -1539,9 +1543,10 @@ export const externalMessageListener = (
             sendResponse({ success: false, error: 'rpId does not match origin' });
             return;
           }
-          const ready = await passkeyReady(origin);
-          if (!ready.ok) {
-            sendResponse(ready.refusal);
+          // every signup form on the web may ask; zafu offers itself only
+          // once passkeys are on in settings, never with a prompt of its own
+          if ((await getCapabilityMode('passkey')) !== 'enabled') {
+            sendResponse({ success: false, error: 'off' });
             return;
           }
           const useStore = await (await import('../../state/loaded')).loadedStore();
@@ -1608,8 +1613,6 @@ export const externalMessageListener = (
     }
 
     case 'zafu_passkey_get': {
-      // the click that asked rides this message: open the panel now, nothing awaited yet
-      openPanelOnGesture(sender);
       const {
         rpId,
         challenge: challengeHex,
@@ -1633,6 +1636,10 @@ export const externalMessageListener = (
         return true;
       }
       const origin = sender.origin;
+      // open the panel inside the click, only for a site zafu holds a passkey for
+      if (passkeyOffered('get', origin, rpId)) {
+        openPanelOnGesture(sender);
+      }
       void (async () => {
         try {
           // the full suffix list loads only when a site asks for a passkey

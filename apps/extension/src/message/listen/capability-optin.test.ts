@@ -232,35 +232,17 @@ describe('global opt-in - the other gates', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  it('asks the global passkey question before anything site-bound', async () => {
-    const origin = 'https://passkey-optin.example';
-    const answer = call(
+  it('never asks the passkey question from a page: any signup form may call create', async () => {
+    const res = await call(
       { type: 'zafu_passkey_create', rpId: 'passkey-optin.example' },
-      validSender(origin),
+      validSender('https://passkey-optin.example'),
     );
-    // the rpId check loads the suffix list on first use
-    expect(await until(() => createMock.mock.calls.length > 0)).toBe(true);
 
-    // the first surface must be the zafu-level question, not the unlock or the
-    // per-credential consent: the user is not dragged through an unlock for a
-    // capability they may not want at all.
-    expect(createMock).toHaveBeenCalledTimes(1);
-    expect(urlAt(0)).toContain('scope=zafu');
-    expect(urlAt(0)).toContain('capability=passkey');
-    expect(urlAt(0)).not.toContain('passkey-approve');
-
-    await call(
-      { type: 'zafu_capability_result', requestId: requestIdAt(0), result: { approved: true } },
-      internalSender(),
-    );
-    await flush();
-    expect((await modes())?.passkey).toBe('enabled');
-
-    // ...and the site-bound work only starts after the global answer. There
-    // is no wallet here, so it ends there: no unlock window is ever opened for
-    // a passkey (the passkey screen asks for the password itself).
-    expect(await answer).toMatchObject({ success: false, code: 'no-wallet' });
-    expect(createMock).toHaveBeenCalledTimes(1);
+    // the page falls back to the browser's own prompt; zafu shows nothing and
+    // stays undecided until turned on in settings
+    expect(res).toEqual({ success: false, error: 'off' });
+    expect(createMock).not.toHaveBeenCalled();
+    expect((await modes())?.passkey).toBeUndefined();
   });
 
   it('refuses a disabled passkey without an unlock or a popup', async () => {
@@ -271,7 +253,7 @@ describe('global opt-in - the other gates', () => {
       validSender('https://passkey-off.example'),
     );
 
-    expect(res).toEqual({ success: false, error: 'denied' });
+    expect(res).toEqual({ success: false, error: 'off' });
     expect(createMock).not.toHaveBeenCalled();
   });
 });
