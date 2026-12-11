@@ -1,4 +1,5 @@
 import { localExtStorage } from '@repo/storage-chrome/local';
+import { getAllPermissions } from '@repo/storage-chrome/origin';
 import type { Capability } from '@repo/storage-chrome/capabilities';
 import {
   DEFAULT_ON,
@@ -50,4 +51,19 @@ export const setCapabilityMode = async (
     next[capability] = mode;
   }
   await localExtStorage.set(KEY, next);
+};
+
+/**
+ * Passkeys became a switch that is off until turned on. Someone who already
+ * made a zafu passkey never turned it on explicitly, so their sign-ins stay
+ * with zafu: on once, unless they decided otherwise.
+ */
+export const keepPasskeysForHolders = async (): Promise<void> => {
+  const modes = await localExtStorage.get(KEY);
+  if (parseCapabilityMode(modes?.['passkey']) !== 'unset') {
+    return;
+  }
+  if ((await getAllPermissions()).some(p => p.granted.includes('passkey'))) {
+    await setCapabilityMode('passkey', 'enabled');
+  }
 };

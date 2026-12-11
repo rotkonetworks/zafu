@@ -61,7 +61,6 @@ import { makeIbcProbe } from './state/ibc-transfer-probes';
 import { openApprovalPopup } from './utils/popup-window';
 import { trackSidePanelPresence } from './side-panel-presence';
 import { initSidePanelPref } from './side-panel-pref';
-import { initPasskeyOffer } from './state/passkey-offer';
 import { setDappSessionHooks } from './dapp-session-presence';
 
 // all rpc implementations, local and proxy
@@ -140,7 +139,9 @@ trackSidePanelPresence();
 // decide to open the side panel without an awaited storage read (which would
 // lose the user gesture chrome.sidePanel.open requires).
 initSidePanelPref();
-initPasskeyOffer();
+void import('./state/capability-modes')
+  .then(m => m.keepPasskeysForHolders())
+  .catch(() => undefined);
 
 /** penumbra's block processor runs in this worker: pause it with the last
  *  window and resume with the next, like the zcash worker */

@@ -15,9 +15,26 @@ import {
 
 const sendMessage = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
 
+const site = { origin: window.location.origin, granted: ['passkey'], denied: [], grantedAt: 0 };
+/** the mock storage fires no change events: hand the bridge's listener the change */
+const store = async (modes: unknown, sites: unknown) => {
+  await chrome.storage.local.set({ capabilityModes: modes, knownSites: sites });
+  const onChanged = chrome.storage.onChanged.addListener as unknown as ReturnType<typeof vi.fn>;
+  for (const [listener] of onChanged.mock.calls) {
+    (listener as (c: Record<string, unknown>, area: string) => void)(
+      { capabilityModes: {}, knownSites: {} },
+      'local',
+    );
+  }
+};
+
 beforeAll(async () => {
+  await store({ passkey: 'enabled' }, [site]);
   await import('./passkey-bridge');
 });
+
+/** the bridge reads the switch from storage before it relays */
+const settle = () => new Promise(r => setTimeout(r, 0));
 
 const clicked = (isActive: boolean) =>
   Object.defineProperty(navigator, 'userActivation', { value: { isActive }, configurable: true });
@@ -55,8 +72,9 @@ const pagePosts = (data: unknown): void => {
 describe('passkey bridge', () => {
   it.each(['get', 'create'])(
     'a %s payload carrying `type` reaches only the passkey handler',
-    kind => {
+    async kind => {
       pagePosts(hostile(kind));
+      await settle();
       expect(sendMessage).toHaveBeenCalledTimes(1);
       const sent = sendMessage.mock.calls[0]![0] as Record<string, unknown>;
       expect(sent['type']).toBe(kind === 'get' ? 'zafu_passkey_get' : 'zafu_passkey_create');
@@ -66,15 +84,39 @@ describe('passkey bridge', () => {
     },
   );
 
-  it("a page's first sign-in needs no click on it; the next does, and making a passkey always does", () => {
+  it("a page's first sign-in needs no click on it; the next does, and making a passkey always does", async () => {
     // the login page a redirect lands on asks as it loads: the click was on the page before
     clicked(false);
     pagePosts(hostile('create'));
+    await settle();
     expect(sendMessage).not.toHaveBeenCalled();
     pagePosts(hostile('get'));
+    await settle();
     expect(sendMessage).toHaveBeenCalledTimes(1);
     pagePosts(hostile('get'));
+    await settle();
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('never wakes zafu while passkeys are off, or for a sign-in it holds no passkey for', async () => {
+    await store({ passkey: 'disabled' }, [site]);
+    await settle();
+    pagePosts(hostile('create'));
+    pagePosts(hostile('get'));
+    await settle();
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await store({ passkey: 'enabled' }, []);
+    await settle();
+    pagePosts(hostile('get'));
+    await settle();
+    expect(sendMessage).not.toHaveBeenCalled();
+    pagePosts(hostile('create'));
+    await settle();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    await store({ passkey: 'enabled' }, [site]);
+    await settle();
   });
 
   it("a page's own synthetic click does not count as the person's hand", () => {

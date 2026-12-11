@@ -38,7 +38,6 @@ import {
   denyCapability,
 } from '@repo/storage-chrome/origin';
 import { getCapabilityMode, setCapabilityMode } from '../../state/capability-modes';
-import { passkeyOffered } from '../../state/passkey-offer';
 import {
   decideCapabilityUse,
   isOptinPending,
@@ -653,24 +652,6 @@ const declined = (outcome: 'denied' | 'cancelled' | 'busy'): PasskeyRefusal => (
   error: outcome,
   code: outcome,
 });
-
-/**
- * The passkey switch is on. The wallet may be locked: the passkey screen opens
- * either way and asks for the password itself, so a locked zafu is still
- * offered and the password is asked once, at the signing.
- */
-async function passkeyReady(
-  origin: string,
-): Promise<{ ok: true } | { ok: false; refusal: PasskeyRefusal }> {
-  const mode = await ensureCapabilityMode('passkey', origin);
-  return mode.ok
-    ? { ok: true }
-    : {
-        ok: false,
-        refusal:
-          mode.reason === 'cancelled' ? declined('cancelled') : { success: false, error: 'denied' },
-      };
-}
 
 /**
  * One screen in zafu for one passkey request. Goes through openApprovalPopup,
@@ -1531,10 +1512,8 @@ export const externalMessageListener = (
       }
       const origin = sender.origin;
       // the click that asked rides this message: open the panel now, nothing
-      // awaited yet, and only when zafu would show a screen
-      if (passkeyOffered('create', origin, rpId)) {
-        openPanelOnGesture(sender);
-      }
+      // awaited yet (the page's bridge sends only what zafu would answer)
+      openPanelOnGesture(sender);
       void (async () => {
         try {
           // the full suffix list loads only when a site asks for a passkey
@@ -1636,10 +1615,9 @@ export const externalMessageListener = (
         return true;
       }
       const origin = sender.origin;
-      // open the panel inside the click, only for a site zafu holds a passkey for
-      if (passkeyOffered('get', origin, rpId)) {
-        openPanelOnGesture(sender);
-      }
+      // open the panel inside the click (the page's bridge sends only a
+      // sign-in zafu holds a passkey for)
+      openPanelOnGesture(sender);
       void (async () => {
         try {
           // the full suffix list loads only when a site asks for a passkey
@@ -1684,10 +1662,9 @@ export const externalMessageListener = (
             sendResponse({ success: false, error: 'not connected' });
             return;
           }
-          const ready = await passkeyReady(origin);
-          if (!ready.ok) {
-            console.warn(`[passkey] sign-in refused on ${origin}: not ready`, ready.refusal);
-            sendResponse(ready.refusal);
+          // as for create: no zafu question from a page, only the settings switch
+          if ((await getCapabilityMode('passkey')) !== 'enabled') {
+            sendResponse({ success: false, error: 'off' });
             return;
           }
           const { signAssertion, findCredential, discoverableCredential } =
