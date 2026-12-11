@@ -21,6 +21,7 @@ import {
   cardB64,
   mikeKeyOf,
   signCardV2,
+  withPairMike,
   type CardKind,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
@@ -116,6 +117,7 @@ export const contactFromAnswer = (
     name: answer.name || room.card.introduced?.name || 'someone',
     zid: answer.key,
     pairKa: answer.pairKa,
+    ...withPairMike(mine, answer),
     rel: { walletId, gen: room.signer.gen, j: room.signer.j },
     addresses: addressesOf(answer),
     cardV2: room.card.answer,

@@ -1446,7 +1446,8 @@ export const pairSecret = (
   peerKa: string,
   myXid: string,
   peerXid: string,
-): Uint8Array => relationshipSecret('zafu-pair-v1', kaSeed, peerKa, myXid, peerXid);
+  mike?: MikeHalf,
+): Uint8Array => relationshipSecret('zafu-pair-v1', kaSeed, peerKa, myXid, peerXid, mike);
 
 /**
  * The root secret private contact discovery runs on for one relationship:

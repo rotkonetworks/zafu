@@ -178,6 +178,8 @@ export interface PeopleRoom {
     deal?: { code: string; group: string; at: number };
     /** the move to a post-quantum secret (people/pair-pq): the box, when a key or box last went, they moved too, the window it moved in */
     pq?: { box?: string; at?: number; ok?: boolean; from?: number };
+    /** their MIKE key, when the room was first keyed with X25519 and MIKE (people/pair-mike) */
+    mike?: string;
     /** read receipts in this chat, off by default (people/delivery) */
     receipts?: boolean;
     /** what they said they read: everything up to `upTo`, said at `at` (seconds) */

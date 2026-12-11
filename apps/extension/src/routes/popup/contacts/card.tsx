@@ -20,6 +20,7 @@ import {
   Cap,
   cardV2Memos,
   fromB64url,
+  withPairMike,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
 import type { ContactCard } from '@repo/wallet/networks/zcash/memo-codec';
@@ -188,6 +189,7 @@ const Received = ({
         name: call || 'someone',
         zid: card.key,
         pairKa: card.pairKa,
+        ...withPairMike(answer.card, card),
         rel,
         addresses: addressesOf(card),
         cardV2: b64,

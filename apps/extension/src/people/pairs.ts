@@ -9,10 +9,10 @@
  * speak in it; a line signed by anyone else is not shown.
  */
 
-import { bytesToHex } from '@noble/hashes/utils';
 import { GROUP_ROOM_PLAINTEXT_BYTES } from '@zafu/zirc/room';
 import { isMutual, type Contact } from '../state/contacts';
-import { pairSecret, xidOf, type RelationshipKeys } from '../state/identity';
+import type { RelationshipKeys } from '../state/identity';
+import { firstPairSecret } from './pair-mike';
 import { pqSecret } from './pair-pq';
 import type { PeopleService } from './service';
 import type { PeopleRoom } from './vault';
@@ -33,15 +33,13 @@ export interface PairDeps {
 }
 
 /** the pair room two mutual cards make, as the vault keeps it */
-export const pairRoomOf = (
+export const pairRoomOf = async (
   contact: Contact,
-  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'xwingSeed' | 'pubkey'>,
+  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'xwingSeed' | 'pubkey' | 'mikeSeed'>,
   relay: string,
   at: number,
-): PeopleRoom => {
-  const classical = bytesToHex(
-    pairSecret(keys.kaSeed, contact.pairKa!, keys.xid, xidOf(contact.zid!)),
-  );
+): Promise<PeopleRoom> => {
+  const classical = await firstPairSecret(keys, contact.pairKa!, contact.zid!, contact.pairMike);
   // a room that moved to post-quantum is rebuilt there, from the box the contact keeps
   const box = contact.pqBox;
   return {
@@ -61,6 +59,7 @@ export const pairRoomOf = (
       peer: contact.zid!,
       ...(contact.cardV2 ? { v2: { latest: contact.cardV2 } } : {}),
       ...(box ? { pq: { box, ok: true } } : {}),
+      ...(contact.pairMike ? { mike: contact.pairMike } : {}),
     },
   };
 };
@@ -85,7 +84,7 @@ export const createPairs = (deps: PairDeps) => {
       return { joined: true, id: have.id };
     }
     const keys = await deps.relKeys(contact.rel!.walletId, contact.rel!.gen, contact.rel!.j);
-    const room = pairRoomOf(contact, keys, have?.relay ?? (await deps.relay()), now());
+    const room = await pairRoomOf(contact, keys, have?.relay ?? (await deps.relay()), now());
     await svc.api.addRoom({ ...room, since: have?.since, head: have?.head });
     return { joined: true, id: room.id };
   };

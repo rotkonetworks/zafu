@@ -87,6 +87,15 @@ export const mikeKeyOf = (c: CardV2): string | undefined => {
 export const pairMikeOf = (mine: CardV2, theirs: CardV2): string | undefined =>
   mikeKeyOf(mine) ? mikeKeyOf(theirs) : undefined;
 
+/**
+ * For a new contact: their MIKE key when the two cards that made your pair room
+ * both carried one. The room is keyed once, so this is kept, never re-derived.
+ */
+export const withPairMike = (mine: CardV2, theirs: CardV2): { pairMike?: string } => {
+  const pairMike = pairMikeOf(mine, theirs);
+  return pairMike ? { pairMike } : {};
+};
+
 export interface CardV2 {
   kind: CardKind;
   revision: number;

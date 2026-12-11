@@ -35,13 +35,15 @@ import {
   answersOf,
   cardB64,
   fromB64url,
+  pairMikeOf,
   readCardV2,
   signCardV2,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
 import { wordlists } from 'bip39';
 import { openAnswer, sealAnswer, SEALED_BODY } from './card-answer';
-import { pairSecret, xidOf, type RelationshipKeys } from '../state/identity';
+import type { RelationshipKeys } from '../state/identity';
+import { firstPairSecret } from './pair-mike';
 import { ephemeralIdentity } from './keys';
 import { PAIR_SCOPE } from './pairs';
 import { pairId } from './protocol';
@@ -163,32 +165,41 @@ const cardRoom = (
   card: c,
 });
 
-/** the pair room two v2 cards make */
-export const pairRoomFromCards = (
+/** the pair room two v2 cards make; with a MIKE key on both, keyed with MIKE too (./pair-mike) */
+export const pairRoomFromCards = async (
   walletId: string,
   contactId: string,
-  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid'>,
+  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'mikeSeed'>,
   signer: { gen: number; j: number },
+  mine: CardV2,
   theirs: { b64: string; card: CardV2 },
   relay: string,
   at: number,
   extra: NonNullable<PeopleRoom['pair']>['v2'] = {},
-): PeopleRoom => ({
-  id: pairId(contactId),
-  walletId,
-  kind: 'pair',
-  name: '',
-  appScope: PAIR_SCOPE,
-  secret: bytesToHex(pairSecret(keys.kaSeed, theirs.card.pairKa, keys.xid, xidOf(theirs.card.key))),
-  size: GROUP_ROOM_PLAINTEXT_BYTES,
-  relay,
-  signer,
-  joined: true,
-  createdAt: at,
-  // nothing in it is older than their card: read from there, not 48 h of empty windows
-  since: presenceEpoch(theirs.card.created * 60),
-  pair: { personId: contactId, peer: theirs.card.key, v2: { latest: theirs.b64, ...extra } },
-});
+): Promise<PeopleRoom> => {
+  const mike = pairMikeOf(mine, theirs.card);
+  return {
+    id: pairId(contactId),
+    walletId,
+    kind: 'pair',
+    name: '',
+    appScope: PAIR_SCOPE,
+    secret: await firstPairSecret(keys, theirs.card.pairKa, theirs.card.key, mike),
+    size: GROUP_ROOM_PLAINTEXT_BYTES,
+    relay,
+    signer,
+    joined: true,
+    createdAt: at,
+    // nothing in it is older than their card: read from there, not 48 h of empty windows
+    since: presenceEpoch(theirs.card.created * 60),
+    pair: {
+      personId: contactId,
+      peer: theirs.card.key,
+      v2: { latest: theirs.b64, ...extra },
+      ...(mike ? { mike } : {}),
+    },
+  };
+};
 
 export interface CardDeps {
   walletId: () => Promise<string | undefined>;
@@ -225,11 +236,12 @@ export const createCards = (deps: CardDeps) => {
     }
     const keys = await deps.relKeys(room.walletId, gen, j);
     const contactId = room.card.contactId;
-    const pair = pairRoomFromCards(
+    const pair = await pairRoomFromCards(
       room.walletId,
       contactId,
       keys,
       { gen, j },
+      mine,
       answer,
       mine.relay,
       now(),
@@ -533,11 +545,12 @@ export const createCards = (deps: CardDeps) => {
     }
     const keys = await deps.relKeys(walletId, signer.gen, signer.j);
     const at = now();
-    const pair = pairRoomFromCards(
+    const pair = await pairRoomFromCards(
       walletId,
       contactId,
       keys,
       signer,
+      mine,
       { b64: theirB64, card: theirs },
       theirs.relay,
       at,

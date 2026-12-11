@@ -10,18 +10,32 @@
  * @vitest-environment node
  */
 
-import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test, vi } from 'vitest';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import type { RelayTransport } from '@zafu/zid';
 import {
   CARD_DEFAULT_RELAY,
   Cap,
+  CardExt,
+  mikeKeyOf,
   answersOf,
   cardB64,
   signCardV2,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
-import { deriveRelationshipKeys } from '../state/identity';
+import { deriveRelationshipKeys, pairSecret, xidOf } from '../state/identity';
+import { mikeKey } from '../state/mike';
+
+// zafu's MIKE build, loaded from its bytes as node cannot fetch it
+vi.mock('@repo/mike-wasm', async importOriginal => {
+  const m = await importOriginal<typeof import('@repo/mike-wasm')>();
+  const wasm = readFileSync(
+    fileURLToPath(new URL('../../../../packages/mike-wasm/mike_wasm_bg.wasm', import.meta.url)),
+  );
+  return { ...m, default: () => Promise.resolve(m.initSync({ module: wasm })) };
+});
 import { createPeopleService, threadKey } from './service';
 import {
   CARD_BODY,
@@ -38,7 +52,7 @@ import { SEALED_BODY } from './card-answer';
 import { ephemeralIdentity } from './keys';
 import { PAIR_SCOPE } from './pairs';
 import { GROUP_ROOM_PLAINTEXT_BYTES } from '@zafu/zirc/room';
-import { createPairs } from './pairs';
+import { createPairs, pairRoomOf } from './pairs';
 import { identityOf } from './keys';
 import { pairId } from './protocol';
 import type { Contact } from '../state/contacts';
@@ -191,6 +205,116 @@ const asLinkHolder = async (
 };
 
 describe('add a person', () => {
+  test('two cards with MIKE keys make a pair room keyed with MIKE from the first message', async () => {
+    const { transport } = board();
+    const clock = { t: Date.UTC(2026, 9, 4, 12) };
+    const alice = person('wa', ALICE, transport, clock);
+    const bob = person('wb', BOB, transport, clock);
+    const mikeExt = async (phrase: string, j: number) => ({
+      ext: [
+        {
+          tag: CardExt.mike,
+          value: hexToBytes(await mikeKey(deriveRelationshipKeys(phrase, 0, j).mikeSeed)),
+        },
+      ],
+    });
+    const aCard = card(ALICE, 0, await mikeExt(ALICE, 0));
+    const aKey = readB64Card(aCard)!.key;
+    const bAnswer = card(BOB, 3, {
+      kind: 'answer',
+      answers: answersOf(aKey),
+      ...(await mikeExt(BOB, 3)),
+    });
+    const bKey = readB64Card(bAnswer)!.key;
+
+    await alice.op('card-open', { card: aCard, contactId: 'ken-id', gen: 0, j: 0 });
+    await bob.op('card-answer', {
+      theirs: aCard,
+      answer: bAnswer,
+      contactId: 'a-id',
+      gen: 0,
+      j: 3,
+    });
+    clock.t += 60_000;
+    await alice.service.open();
+    await alice.op('card-choose', { roomId: cardRoomId(aKey), key: bKey, checked: true });
+
+    const aPair = alice.room(pairId('ken-id'))!;
+    const bPair = bob.room(pairId('a-id'))!;
+    // one secret on both sides, and not the X25519 one
+    expect(aPair.secret).toBe(bPair.secret);
+    const a = deriveRelationshipKeys(ALICE, 0, 0);
+    expect(aPair.secret).not.toBe(
+      bytesToHex(pairSecret(a.kaSeed, readB64Card(bAnswer)!.pairKa, a.xid, xidOf(bKey))),
+    );
+    expect(aPair.pair?.mike).toBe(mikeKeyOf(readB64Card(bAnswer)!));
+    expect(bPair.pair?.mike).toBe(mikeKeyOf(readB64Card(aCard)!));
+    // a restore rebuilds the same room from the contact, which keeps their MIKE key
+    const rebuilt = await pairRoomOf(
+      {
+        id: 'ken-id',
+        name: 'ken',
+        createdAt: 0,
+        addresses: [],
+        rel: { walletId: 'wa', gen: 0, j: 0 },
+        pairKa: readB64Card(bAnswer)!.pairKa,
+        zid: bKey,
+        cardV2: bAnswer,
+        pairMike: mikeKeyOf(readB64Card(bAnswer)!),
+      },
+      deriveRelationshipKeys(ALICE, 0, 0),
+      CARD_DEFAULT_RELAY,
+      0,
+    );
+    expect(rebuilt.secret).toBe(aPair.secret);
+    expect(rebuilt.pair?.mike).toBe(aPair.pair?.mike);
+
+    // the confirmation crosses and they chat in it
+    clock.t += 60_000;
+    await bob.service.check();
+    expect(bob.room(pairId('a-id'))?.pair?.v2?.confirmed).toBeGreaterThan(0);
+    expect(await alice.service.say(pairId('ken-id'), 'hi ken')).toBe('sent');
+    clock.t += 6 * 60_000;
+    await bob.service.check();
+    expect(bob.lines(pairId('a-id'))).toEqual(['them: hi ken']);
+  });
+
+  test('a MIKE card answered without one makes the same X25519 pair room as before', async () => {
+    const { transport } = board();
+    const clock = { t: Date.UTC(2026, 9, 4, 12) };
+    const alice = person('wa', ALICE, transport, clock);
+    const bob = person('wb', BOB, transport, clock);
+    const k = deriveRelationshipKeys(ALICE, 0, 0);
+    const aCard = card(ALICE, 0, {
+      ext: [{ tag: CardExt.mike, value: hexToBytes(await mikeKey(k.mikeSeed)) }],
+    });
+    const aKey = readB64Card(aCard)!.key;
+    const bAnswer = card(BOB, 3, { kind: 'answer', answers: answersOf(aKey) });
+    await alice.op('card-open', { card: aCard, contactId: 'ken-id', gen: 0, j: 0 });
+    await bob.op('card-answer', {
+      theirs: aCard,
+      answer: bAnswer,
+      contactId: 'a-id',
+      gen: 0,
+      j: 3,
+    });
+    clock.t += 60_000;
+    await alice.service.open();
+    await alice.op('card-choose', {
+      roomId: cardRoomId(aKey),
+      key: readB64Card(bAnswer)!.key,
+      checked: true,
+    });
+    const aPair = alice.room(pairId('ken-id'))!;
+    expect(aPair.secret).toBe(bob.room(pairId('a-id'))!.secret);
+    expect(aPair.secret).toBe(
+      bytesToHex(
+        pairSecret(k.kaSeed, readB64Card(bAnswer)!.pairKa, k.xid, xidOf(readB64Card(bAnswer)!.key)),
+      ),
+    );
+    expect(aPair.pair?.mike).toBeUndefined();
+  });
+
   test('show, answer, confirm, done - then chat and an update', async () => {
     const { alice, bob, aCard, aKey, bAnswer, bKey, clock } = setup();
     await alice.op('card-open', { card: aCard, contactId: 'ken-id', gen: 0, j: 0 });
