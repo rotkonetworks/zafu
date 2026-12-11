@@ -15,7 +15,9 @@
  * Only IMPLEMENTED, safe-for-arbitrary-origins methods live in v1. Deliberately
  * excluded: the FROST/multisig methods (fund-safety surface, gated behind
  * explicit capabilities - not for a general SDK). An invite between people
- * goes through `zafu_invite_friend`, to someone the same app introduced.
+ * goes through `zafu_invite_friend`, to someone the same app introduced, or
+ * through `zafu_invite_contacts`, where the person picks from their own
+ * contacts and the app learns only how many it went to.
  */
 
 /** lowercase hex, no 0x prefix. */
@@ -317,6 +319,24 @@ export interface ZafuInviteFriendRequest {
 }
 export type ZafuInviteFriendResponse = { sent: true } | ZafuError;
 
+/**
+ * Invite people from the person's own contacts, including people who never
+ * used this app: zafu shows this app's origin and `text`, the person picks,
+ * and zafu puts the invite in each picked contact's private room, said as
+ * from this app. The app learns only the count delivered - no handles, names
+ * or keys. Declining is `denied`; a locked wallet is `locked`.
+ */
+export interface ZafuInviteContactsRequest {
+  type: 'zafu_invite_contacts';
+  /** a short line the contacts read (at most 280 characters, no links) */
+  text: string;
+  /** a path on this app's own origin to open, e.g. "/join/7-fern-dusk" */
+  path?: string;
+  /** most contacts the person may pick (default 10, at most 50) */
+  max?: number;
+}
+export type ZafuInviteContactsResponse = { sent: number } | ZafuError;
+
 // -- contact discovery (opt-in, app-scoped presence) -------------------------
 
 /**
@@ -516,6 +536,10 @@ export interface ZafuApi {
   zafu_connect: { request: ZafuConnectRequest; response: ZafuConnectResponse };
   zafu_friends: { request: ZafuFriendsRequest; response: ZafuFriendsResponse };
   zafu_invite_friend: { request: ZafuInviteFriendRequest; response: ZafuInviteFriendResponse };
+  zafu_invite_contacts: {
+    request: ZafuInviteContactsRequest;
+    response: ZafuInviteContactsResponse;
+  };
 }
 
 export type ZafuMethod = keyof ZafuApi;
@@ -546,6 +570,7 @@ export const ZAFU_V1_METHODS = [
   'zafu_connect',
   'zafu_friends',
   'zafu_invite_friend',
+  'zafu_invite_contacts',
 ] as const satisfies readonly ZafuMethod[];
 
 // Compile-time guarantee that ZAFU_V1_METHODS lists EVERY key of ZafuApi (not

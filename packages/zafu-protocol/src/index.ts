@@ -56,6 +56,8 @@ export {
   type ZafuFriendsResponse,
   type ZafuInviteFriendRequest,
   type ZafuInviteFriendResponse,
+  type ZafuInviteContactsRequest,
+  type ZafuInviteContactsResponse,
 } from './methods';
 
 export type { ZafuTransport, ZafuTransportCallOptions } from './transport';

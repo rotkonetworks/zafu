@@ -78,6 +78,7 @@ import {
   CONTACT_DISCOVERY_REQUEST_METHODS,
   ENCRYPTION_INTERNAL_METHODS,
   ENCRYPTION_PUBLIC_METHODS,
+  INVITE_CONTACTS_METHODS,
   SIGN_REQUEST_TYPE,
 } from './zafu-method-names';
 
@@ -114,6 +115,7 @@ const DELEGATED_TYPES = new Set<string>([
   ...CONTACT_DISCOVERY_METHODS,
   ...CONTACT_DISCOVERY_REQUEST_METHODS,
   ...CONNECT_METHODS,
+  ...INVITE_CONTACTS_METHODS,
 ]);
 
 /** Source chains the wallet can shield from via zafu_open_shield. */

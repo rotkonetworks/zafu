@@ -1,5 +1,7 @@
 /** the names screens and the worker share, with no code behind them */
 
+import type { PeopleRoom } from './vault';
+
 export const PEOPLE_MESSAGE = 'zafu_people';
 export const PEOPLE_WATCH_PORT = 'zafu-people-watch:';
 /** chrome.storage.session: the slot under a title */
@@ -47,6 +49,19 @@ export const normalizeCode = (raw: string): string => raw.trim().toLowerCase().r
 
 /** a person's pair room, by their contact id */
 export const pairId = (contactId: string) => `p:${contactId}`;
+
+/** contact ids a line can reach now: a joined pair room of this wallet, not waiting on a memo invite */
+export const reachablePeople = (
+  rooms: readonly PeopleRoom[],
+  walletId: string | undefined,
+): Set<string> =>
+  new Set(
+    rooms.flatMap(r =>
+      r.kind === 'pair' && r.joined && !r.pair?.waiting && r.walletId === walletId && r.pair
+        ? [r.pair.personId]
+        : [],
+    ),
+  );
 
 /** a group's room, by its id */
 export const groupId = (G: string) => `g:${G}`;

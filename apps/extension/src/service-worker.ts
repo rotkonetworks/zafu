@@ -42,6 +42,7 @@ import { loadStoredRegistry } from './transparent/registry-live';
 import { refreshEgress } from './net/egress';
 import {
   CONNECT_INTERNAL_METHODS,
+  INVITE_CONTACTS_INTERNAL_METHODS,
   NET_EGRESS_INTERNAL_METHODS,
 } from './message/listen/zafu-method-names';
 import {
@@ -49,6 +50,11 @@ import {
   connectResultListener,
   createConnectListener,
 } from './message/listen/connect';
+import {
+  createInviteContactsListener,
+  inviteContactsDeps,
+  inviteContactsResultListener,
+} from './message/listen/invite-contacts';
 import { linkListener } from './message/listen/links';
 import { openWalletRoute } from './message/listen/external-easteregg';
 import { omniboxDescription, omniboxUri, escapeOmniboxXml } from './links/omnibox';
@@ -669,13 +675,14 @@ listenExternal(contactDiscoveryRequestListener);
 
 // introductions (zafu_connect, zafu_friends, zafu_invite_friend): an app
 // connects two of its people; the line it sends lands in their pair room
-listenExternal(
-  createConnectListener(
-    connectDeps(async (roomId, line) => {
-      await people.service.api.send(roomId, line);
-    }),
-  ),
-);
+const sayInRoom = async (roomId: string, line: string) => {
+  await people.service.api.send(roomId, line);
+};
+listenExternal(createConnectListener(connectDeps(sayInRoom)));
+
+// zafu_invite_contacts: the person picks contacts, the site's invite lands in
+// their pair rooms, and the site hears only how many
+listenExternal(createInviteContactsListener(inviteContactsDeps(sayInRoom)));
 
 // bridge: popup → SW result messages are sent via INTERNAL chrome.runtime.sendMessage
 // (onMessage), but their handlers live in the external listeners (onMessageExternal).
@@ -708,6 +715,9 @@ listen((req, sender, sendResponse) => {
   }
   if (CONNECT_INTERNAL_METHODS[0] === t) {
     return connectResultListener(req, sender, sendResponse);
+  }
+  if (INVITE_CONTACTS_INTERNAL_METHODS[0] === t) {
+    return inviteContactsResultListener(req, sender, sendResponse);
   }
   if (NET_EGRESS_INTERNAL_METHODS[0] === t) {
     return destinationConsentResultListener(req, sender, sendResponse);

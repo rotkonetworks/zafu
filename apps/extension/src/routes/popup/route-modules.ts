@@ -68,6 +68,8 @@ export const popupScreens = {
     import('./approval/contact-discovery').then(m => m.ContactDiscoveryApproval),
   destinationApproval: () => import('./approval/destination').then(m => m.DestinationApproval),
   connectApproval: () => import('./approval/connect').then(m => m.ConnectApproval),
+  inviteContactsApproval: () =>
+    import('./approval/invite-contacts').then(m => m.InviteContactsApproval),
   passkeyApprove: () => import('./approval/passkey').then(m => m.PasskeyApprove),
   zcashSendApproval: () => import('./approval/zcash-send').then(m => m.ZcashSendApproval),
   keplrApproval: () => import('./approval/keplr').then(m => m.KeplrApproval),

@@ -260,6 +260,10 @@ export const popupRoutes: RouteObject[] = [
             ...screen('connectApproval'),
           },
           {
+            path: PopupPath.INVITE_CONTACTS_APPROVAL,
+            ...screen('inviteContactsApproval'),
+          },
+          {
             path: PopupPath.DESTINATION_APPROVAL,
             ...screen('destinationApproval'),
           },

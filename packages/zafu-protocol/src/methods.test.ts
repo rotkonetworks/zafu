@@ -52,6 +52,7 @@ describe('ZAFU_V1_METHODS', () => {
       'zafu_encrypt',
       'zafu_friends',
       'zafu_get_fresh_chain_address',
+      'zafu_invite_contacts',
       'zafu_invite_friend',
       'zafu_open_shield',
       'zafu_pick_contacts',
@@ -145,5 +146,28 @@ describe('zafu_request_contact_discovery wire shapes', () => {
     expect(denied.code).toBe('denied');
     expect(cancelled.cancelled).toBe(true);
     expect(isZafuError(unavailable)).toBe(true);
+  });
+});
+
+describe('zafu_invite_contacts wire shapes', () => {
+  it('the request carries no origin and no recipients: zafu takes the origin, the person picks', () => {
+    const req: ZafuRequest<'zafu_invite_contacts'> = {
+      type: 'zafu_invite_contacts',
+      text: 'join my family enclave',
+      path: '/join/7-fern-dusk',
+      max: 3,
+    };
+    expect(Object.keys(req).sort()).toEqual(['max', 'path', 'text', 'type']);
+  });
+
+  it('a success reply is exactly a count', () => {
+    const res: ZafuResponse<'zafu_invite_contacts'> = { sent: 2 };
+    expect(JSON.parse(JSON.stringify(res))).toEqual({ sent: 2 });
+    expect(isZafuError(res)).toBe(false);
+  });
+
+  it('a refusal is the standard error shape', () => {
+    const denied: ZafuResponse<'zafu_invite_contacts'> = { error: 'denied', code: 'denied' };
+    expect(isZafuError(denied)).toBe(true);
   });
 });

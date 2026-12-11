@@ -91,11 +91,11 @@ export const friendsOf = (contacts: Contact[], origin: string, rooms: Set<string
   });
 };
 
-// one ask per minute budget per site, like discovery's
+// one ask per minute budget per site, like discovery's; invite-contacts spends from it too
 const WINDOW_MS = 60_000;
 const MAX_CALLS = 20;
 const calls = new Map<string, number[]>();
-const limited = (origin: string): boolean => {
+export const limited = (origin: string): boolean => {
   const at = Date.now();
   const recent = (calls.get(origin) ?? []).filter(t => at - t < WINDOW_MS);
   calls.set(origin, [...recent, at]);

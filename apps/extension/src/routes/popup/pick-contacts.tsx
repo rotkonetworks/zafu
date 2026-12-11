@@ -8,15 +8,11 @@
  * The page (untrusted) never sees contacts the user didn't select.
  */
 
-import { Clipped } from '@repo/ui/components/ui/clipped';
 import { Button } from '@repo/ui/components/ui/button';
-import { Input } from '@repo/ui/components/ui/input';
-import { ZidSeal } from '@repo/ui/components/ui/zid-seal';
-import { cn } from '@repo/ui/lib/utils';
 import { useMemo, useState } from 'react';
 import { useStore } from '../../state';
 import { allContactsSelector, type Contact } from '../../state/contacts';
-import { byPinAndName, contactSites, filterContacts } from './contacts/organize';
+import { ContactChooser } from './contacts/contact-chooser';
 
 /** compute app-scoped handle: SHA-256(pubkey:appOrigin:zid:contact:v1) */
 async function computeHandle(pubkey: string, appOrigin: string): Promise<string> {
@@ -51,21 +47,6 @@ export function ContactPicker() {
 
   const contacts = useStore(allContactsSelector);
   const [selected, setSelected] = useState(() => new Set<string>());
-  const [search, setSearch] = useState('');
-
-  const filtered = filterContacts(contacts, { query: search }).sort(byPinAndName);
-
-  const toggleContact = (id: string) => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else if (next.size < params.max) {
-        next.add(id);
-      }
-      return next;
-    });
-  };
 
   const handleConfirm = async () => {
     const results: { handle: string; displayName: string }[] = [];
@@ -114,68 +95,12 @@ export function ContactPicker() {
         </div>
       </div>
 
-      <div className='px-4 py-2.5'>
-        <Input
-          aria-label='search contacts'
-          placeholder='search name, group, site, address'
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          autoFocus
-        />
-      </div>
-
-      <div className='flex-1 overflow-y-auto px-4 pb-2'>
-        {filtered.length === 0 ? (
-          <div className='py-8 text-center text-xs text-fg-muted'>
-            {contacts.length === 0 ? 'no contacts yet' : 'no matches'}
-          </div>
-        ) : (
-          <div className='flex flex-col divide-y divide-border-soft border border-border-soft bg-elev-1'>
-            {filtered.map(contact => {
-              const isSelected = selected.has(contact.id);
-              const meta =
-                contact.groups?.[0] ??
-                contactSites(contact)[0]?.site ??
-                (contact.addresses[0] ? contact.addresses[0].network : 'card');
-              return (
-                <button
-                  key={contact.id}
-                  type='button'
-                  className={cn(
-                    'flex min-h-[54px] w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                    isSelected ? 'bg-zigner-gold/10' : 'hover:bg-elev-2',
-                  )}
-                  onClick={() => toggleContact(contact.id)}
-                >
-                  <ZidSeal hex={contact.zid} size={28} />
-                  <div className='min-w-0 flex-1'>
-                    <div className='flex items-center gap-1.5'>
-                      <Clipped className='text-sm text-fg-high'>{contact.name}</Clipped>
-                      {contact.favorite && (
-                        <span
-                          className='i-lucide-star size-3 shrink-0 text-zigner-gold'
-                          aria-hidden='true'
-                        />
-                      )}
-                    </div>
-                    <div className='truncate text-[11px] text-fg-muted'>{meta}</div>
-                  </div>
-                  <div
-                    className={cn(
-                      'flex size-5 shrink-0 items-center justify-center border transition-colors',
-                      isSelected
-                        ? 'border-zigner-gold bg-zigner-gold text-zigner-gold-foreground'
-                        : 'border-border-hard',
-                    )}
-                  >
-                    {isSelected && <span className='i-lucide-check size-3.5' aria-hidden='true' />}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <ContactChooser
+        contacts={contacts}
+        chosen={selected}
+        max={params.max}
+        onChange={setSelected}
+      />
 
       <div className='flex gap-2 border-t border-border-soft px-4 py-3'>
         <Button variant='secondary' className='flex-1' onClick={() => void handleCancel()}>

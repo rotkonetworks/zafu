@@ -23,6 +23,7 @@ import {
   CONTACT_DISCOVERY_METHODS,
   CONTACT_DISCOVERY_REQUEST_METHODS,
   CONNECT_METHODS,
+  INVITE_CONTACTS_METHODS,
 } from './zafu-method-names';
 
 const encryptionPublicMethods = [...ENCRYPTION_PUBLIC_METHODS];
@@ -36,6 +37,7 @@ const walletHandledMethods = new Set<string>([
   ...contactDiscoveryMethods,
   ...contactDiscoveryRequestMethods,
   ...CONNECT_METHODS,
+  ...INVITE_CONTACTS_METHODS,
 ]);
 
 describe('zafu_* wallet handlers vs @zafu/protocol v1', () => {
@@ -52,7 +54,7 @@ describe('zafu_* wallet handlers vs @zafu/protocol v1', () => {
     );
   });
 
-  it('the split across the four listeners is disjoint (no double-owned method)', () => {
+  it('the split across the listeners is disjoint (no double-owned method)', () => {
     const all = [
       ...encryptionPublicMethods,
       SIGN_REQUEST_TYPE,
@@ -60,6 +62,7 @@ describe('zafu_* wallet handlers vs @zafu/protocol v1', () => {
       ...contactDiscoveryMethods,
       ...contactDiscoveryRequestMethods,
       ...CONNECT_METHODS,
+      ...INVITE_CONTACTS_METHODS,
     ];
     expect(all.length, 'a method is owned by more than one listener').toBe(new Set(all).size);
   });

@@ -52,6 +52,12 @@ export const CONTACT_DISCOVERY_REQUEST_METHODS = ['zafu_request_contact_discover
 /** connect.ts - introductions: an app connects two of its people, lists them, invites them */
 export const CONNECT_METHODS = ['zafu_connect', 'zafu_friends', 'zafu_invite_friend'] as const;
 
+/** invite-contacts.ts - the person picks contacts, zafu hands them a site's invite */
+export const INVITE_CONTACTS_METHODS = ['zafu_invite_contacts'] as const;
+
+/** invite-contacts.ts - internal popup->worker: who the person picked (not dapp-facing). */
+export const INVITE_CONTACTS_INTERNAL_METHODS = ['zafu_invite_contacts_result'] as const;
+
 /** connect.ts - internal popup->worker: the connect window is done (not dapp-facing). */
 export const CONNECT_INTERNAL_METHODS = ['zafu_connect_result'] as const;
 
