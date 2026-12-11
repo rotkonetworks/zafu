@@ -149,7 +149,8 @@ const NetworkScreens: NetworkRow = () => {
  * empty (and so not drawn) until "send over nym" (#84) adds its row there.
  */
 const SECTIONS: readonly { title: string; rows: readonly NetworkRow[] }[] = [
-  { title: 'networks', rows: [NetworkSwitches, NetworkScreens] },
+  // untitled: the screen is already called networks
+  { title: '', rows: [NetworkSwitches, NetworkScreens] },
   { title: 'how zafu goes out', rows: [] },
   { title: 'destinations', rows: [TalksToRow, ContactedRow, PeopleRelay, DiscoveryRelay] },
 ];
@@ -161,7 +162,7 @@ export const SettingsNetwork = () => {
     <SettingsScreen title='networks' category='network' home backPath={PopupPath.SETTINGS}>
       <div className='flex flex-col gap-4'>
         {SECTIONS.filter(s => s.rows.length).map(s => (
-          <Section key={s.title} title={s.title}>
+          <Section key={s.title} title={s.title || undefined}>
             {s.rows.map((R, i) => (
               <R key={i} explainProps={explainProps} />
             ))}
