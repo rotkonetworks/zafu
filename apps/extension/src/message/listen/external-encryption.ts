@@ -29,7 +29,7 @@ import type {
   ZafuDecryptResponse,
   ZafuZidPubkeyResponse,
 } from '@zafu/protocol';
-import { CONNECT_KA_SUITE } from '@zafu/protocol';
+import { CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
 import { ENCRYPTION_PUBLIC_METHODS } from './zafu-method-names';
 import { sealXWing, openXWing, XWING_LENGTHS, pqKeyAuthMessage } from '@zafu/pq';
 import { isValidExternalSender } from '../../senders/external';
@@ -360,8 +360,14 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
       return { error: 'wallet locked', code: 'locked' };
     }
 
-    const { zidSiteKeys, zidKeypairFor, deriveZidPqPublicKey, deriveZidKaForSite, ZID_PQ_SUITE } =
-      await import('../../state/identity');
+    const {
+      zidSiteKeys,
+      zidKeypairFor,
+      deriveZidPqPublicKey,
+      deriveZidKaForSite,
+      deriveZidMikeSeedForSite,
+      ZID_PQ_SUITE,
+    } = await import('../../state/identity');
     const site = await zidSiteKeys(origin);
     const { privateKey, publicKey } = zidKeypairFor(mnemonic, origin, site.pref, site.zidIndex);
 
@@ -393,6 +399,22 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         privateKey,
       ),
     );
+    // its post-quantum partner, only while post-quantum contacts are on
+    const { pqContactsOn, mikeKey } = await import('../../state/mike');
+    let mike: { mike: string; mike_sig: string } | undefined;
+    if (await pqContactsOn()) {
+      const seed = deriveZidMikeSeedForSite(mnemonic, site.identityName, site.scope);
+      const key = await mikeKey(seed).finally(() => seed.fill(0));
+      mike = {
+        mike: key,
+        mike_sig: bytesToHex(
+          ed25519.sign(
+            pqKeyAuthMessage(CONNECT_MIKE_SUITE, origin, 0, hexToBytes(key)),
+            privateKey,
+          ),
+        ),
+      };
+    }
     privateKey.fill(0);
 
     return {
@@ -403,6 +425,7 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
       pq_epoch,
       ka: ka.publicKey,
       ka_sig,
+      ...mike,
       origin,
     };
   } catch (e) {

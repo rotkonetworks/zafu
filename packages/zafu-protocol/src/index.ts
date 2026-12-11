@@ -16,6 +16,7 @@ export { ZAFU_PROTOCOL_VERSION, ZAFU_SUPPORTED_PROTOCOL_VERSIONS } from './versi
 export {
   ZAFU_V1_METHODS,
   CONNECT_KA_SUITE,
+  CONNECT_MIKE_SUITE,
   isZafuError,
   type ZafuApi,
   type ZafuMethod,

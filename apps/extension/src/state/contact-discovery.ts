@@ -48,11 +48,9 @@ import {
   type MikeHalf,
   type OnlineVisibility,
 } from './identity';
-import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import { fromB64url, mikeKeyOf, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
-import { experimentIn } from '../config/experiments';
-import { mikeKey, mikeShared } from './mike';
+import { mikeKey, mikeShared, pqContactsOn } from './mike';
 import { isMutual, normalizeSite, type Contact } from './contacts';
 
 /** gradual online visibility policy: who may see you online (and whom you see) */
@@ -220,14 +218,7 @@ const mikeHalves = async (
   if (!contacts.some(c => mikeOf(c) && isMutual(c, walletId))) {
     return out;
   }
-  const on = experimentIn(
-    {
-      experiments: await localExtStorage.get('experiments'),
-      betaFeatures: await localExtStorage.get('betaFeatures'),
-    },
-    'pqContacts',
-  );
-  if (!on) {
+  if (!(await pqContactsOn())) {
     return null;
   }
   const held = (await sessionExtStorage.get('mikeShared')) ?? {};

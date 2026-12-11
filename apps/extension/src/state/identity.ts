@@ -414,6 +414,21 @@ export const deriveZidKaForSite = (
     return { seed, publicKey: bytesToHex(x25519.getPublicKey(seed)) };
   });
 
+/**
+ * A site's MIKE seed (pqContacts): from the site KA seed under its own label,
+ * so the X25519 and MIKE keys an app is given are independent.
+ */
+export const deriveZidMikeSeedForSite = (
+  mnemonic: string,
+  identity: string,
+  origin: string,
+): Uint8Array => {
+  const ka = deriveZidKaForSite(mnemonic, identity, origin);
+  const seed = hkdfLabel(ka.seed, 'zafu-site-mike-v1');
+  ka.seed.fill(0);
+  return seed;
+};
+
 /** the post-quantum sealed-box suite advertised alongside a site's ZID pubkey. */
 export const ZID_PQ_SUITE = 'xwing-v1';
 
@@ -1463,7 +1478,8 @@ export const discoverySecret = (
 /**
  * The secret two people an app introduced meet under: X25519 of the two site
  * KA keys, HKDF bound to the site and to both site ZIDs. Only the two wallets
- * compute it; the app that introduced them has the public keys only.
+ * compute it; the app that introduced them has the public keys only. With
+ * both people's site MIKE keys it adds MIKE, as discovery does.
  */
 export const connectSecret = (
   kaSeed: Uint8Array,
@@ -1471,7 +1487,9 @@ export const connectSecret = (
   myZid: string,
   peerZid: string,
   origin: string,
-): Uint8Array => relationshipSecret('zafu-connect-v1\0' + origin, kaSeed, peerKa, myZid, peerZid);
+  mike?: MikeHalf,
+): Uint8Array =>
+  relationshipSecret('zafu-connect-v1\0' + origin, kaSeed, peerKa, myZid, peerZid, mike);
 
 /** chrome.storage.local, per wallet: the next unused `j` per generation */
 export const XID_REL_NEXT_KEY = 'xidRelNext';

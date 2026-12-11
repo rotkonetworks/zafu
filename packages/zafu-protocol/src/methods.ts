@@ -149,6 +149,17 @@ export type ZafuZidPubkeyResponse =
        */
       ka_sig?: Hex;
       /**
+       * the site's MIKE key (post-quantum key agreement, 96 bytes), hex, while
+       * the person has post-quantum contacts on. With both people's, the room
+       * zafu_connect opens adds MIKE to X25519.
+       */
+      mike?: Hex;
+      /**
+       * ed25519 signature (hex) by `pubkey` over
+       * `pqKeyAuthMessage(CONNECT_MIKE_SUITE, origin, 0, mike)`. Present iff `mike` is.
+       */
+      mike_sig?: Hex;
+      /**
        * the rotation epoch `pq_pubkey` was derived at (P2 epoch
        * compartmentalization: a leaked epoch seed opens that epoch only. This
        * is not forward secrecy - the wallet's recovery phrase re-derives every
@@ -264,11 +275,19 @@ export type ZafuPickContactsResponse = { success: true; contacts: ZafuContact[] 
 /** the suite `ka_sig` is made under (zafu_zid_pubkey) */
 export const CONNECT_KA_SUITE = 'x25519-connect-v1';
 
-/** what an app knows about one of its people: their site keys, from their zafu_zid_pubkey */
+/** the suite `mike_sig` is made under (zafu_zid_pubkey) */
+export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';
+
+/**
+ * what an app knows about one of its people: their site keys, from their
+ * zafu_zid_pubkey. Pass `mike` and `mike_sig` along whenever they came.
+ */
 export interface ZafuConnectPeer {
   pubkey: Hex;
   ka: Hex;
   ka_sig: Hex;
+  mike?: Hex;
+  mike_sig?: Hex;
 }
 
 /**

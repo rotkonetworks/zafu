@@ -175,6 +175,9 @@ export interface ConnectPeer {
   pubkey: string;
   ka: string;
   ka_sig: string;
+  /** their post-quantum MIKE key and its signature, when their zafu gave them: pass them on */
+  mike?: string;
+  mike_sig?: string;
 }
 
 /**

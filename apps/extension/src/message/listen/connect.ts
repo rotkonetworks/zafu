@@ -16,6 +16,7 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { hexToBytes } from '@noble/hashes/utils';
 import {
   CONNECT_KA_SUITE,
+  CONNECT_MIKE_SUITE,
   type ZafuConnectPeer,
   type ZafuConnectResponse,
   type ZafuFriendsResponse,
@@ -43,10 +44,17 @@ const RESULT = CONNECT_INTERNAL_METHODS[0];
 const NOT_AVAILABLE = { error: 'introductions are not available', code: 'not_available' } as const;
 const HEX32 = /^[0-9a-f]{64}$/;
 const HEX64 = /^[0-9a-f]{128}$/;
+const HEX96 = /^[0-9a-f]{192}$/;
 
-/** the other person's site keys, as the app passed them, if their key signs their KA key */
+/**
+ * The other person's site keys, as the app passed them, if their key signs
+ * their KA key - and their MIKE key too, when one came: a MIKE key that does
+ * not verify refuses the whole peer, never quietly drops to X25519.
+ */
 export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | undefined => {
-  const { pubkey, ka, ka_sig } = (p ?? {}) as Partial<Record<keyof ZafuConnectPeer, unknown>>;
+  const { pubkey, ka, ka_sig, mike, mike_sig } = (p ?? {}) as Partial<
+    Record<keyof ZafuConnectPeer, unknown>
+  >;
   if (typeof pubkey !== 'string' || typeof ka !== 'string' || typeof ka_sig !== 'string') {
     return undefined;
   }
@@ -54,9 +62,23 @@ export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | unde
   if (!HEX32.test(peer.pubkey) || !HEX32.test(peer.ka) || !HEX64.test(peer.ka_sig)) {
     return undefined;
   }
+  const signed = (suite: string, key: string, sig: string) =>
+    ed25519.verify(sig, pqKeyAuthMessage(suite, origin, 0, hexToBytes(key)), peer.pubkey);
   try {
-    const msg = pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, hexToBytes(peer.ka));
-    return ed25519.verify(peer.ka_sig, msg, peer.pubkey) ? peer : undefined;
+    if (!signed(CONNECT_KA_SUITE, peer.ka, peer.ka_sig)) {
+      return undefined;
+    }
+    if (mike === undefined && mike_sig === undefined) {
+      return peer;
+    }
+    if (typeof mike !== 'string' || typeof mike_sig !== 'string') {
+      return undefined;
+    }
+    const pq = { mike: mike.toLowerCase(), mike_sig: mike_sig.toLowerCase() };
+    if (!HEX96.test(pq.mike) || !HEX64.test(pq.mike_sig)) {
+      return undefined;
+    }
+    return signed(CONNECT_MIKE_SUITE, pq.mike, pq.mike_sig) ? { ...peer, ...pq } : undefined;
   } catch {
     return undefined;
   }

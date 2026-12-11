@@ -20,7 +20,13 @@ vi.mock('@repo/mike-wasm', async importOriginal => {
 });
 
 const { mikeKey, mikeShared } = await import('./mike');
-const { deriveRelationshipKeys, discoverySecret } = await import('./identity');
+const {
+  connectSecret,
+  deriveRelationshipKeys,
+  deriveZidKaForSite,
+  deriveZidMikeSeedForSite,
+  discoverySecret,
+} = await import('./identity');
 
 const PHRASE_A =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -65,6 +71,32 @@ describe('mike', () => {
     // the MIKE seed is its own key: not the X25519 or X-Wing seed
     expect(bytesToHex(a.mikeSeed)).not.toBe(bytesToHex(a.kaSeed));
     expect(bytesToHex(a.mikeSeed)).not.toBe(bytesToHex(a.xwingSeed));
+  });
+
+  test('two people an app introduces reach one hybrid connect secret', async () => {
+    const site = 'https://zk.poker';
+    const side = async (phrase: string) => {
+      const ka = deriveZidKaForSite(phrase, 'default', site);
+      const mikeSeed = deriveZidMikeSeedForSite(phrase, 'default', site);
+      return { ka, mikeSeed, mike: await mikeKey(mikeSeed), zid: ka.publicKey };
+    };
+    const [a, b] = [await side(PHRASE_A), await side(PHRASE_B)];
+    const ab = connectSecret(a.ka.seed, b.ka.publicKey, a.zid, b.zid, site, {
+      shared: await mikeShared(a.mikeSeed, b.mike),
+      mine: a.mike,
+      theirs: b.mike,
+    });
+    const ba = connectSecret(b.ka.seed, a.ka.publicKey, b.zid, a.zid, site, {
+      shared: await mikeShared(b.mikeSeed, a.mike),
+      mine: b.mike,
+      theirs: a.mike,
+    });
+    expect(bytesToHex(ab)).toBe(bytesToHex(ba));
+    expect(bytesToHex(ab)).not.toBe(
+      bytesToHex(connectSecret(a.ka.seed, b.ka.publicKey, a.zid, b.zid, site)),
+    );
+    // the site MIKE seed is not the site X25519 seed
+    expect(bytesToHex(a.mikeSeed)).not.toBe(bytesToHex(a.ka.seed));
   });
 
   test('a swapped MIKE key gives a different secret', async () => {

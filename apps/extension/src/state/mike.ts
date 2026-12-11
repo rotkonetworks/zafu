@@ -9,6 +9,18 @@
 
 import init, { mikePublicKey, mikeSharedSecret } from '@repo/mike-wasm';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { localExtStorage } from '@repo/storage-chrome/local';
+import { experimentIn } from '../config/experiments';
+
+/** pqContacts, read from storage now: for the worker, which has no live setting */
+export const pqContactsOn = async (): Promise<boolean> =>
+  experimentIn(
+    {
+      experiments: await localExtStorage.get('experiments'),
+      betaFeatures: await localExtStorage.get('betaFeatures'),
+    },
+    'pqContacts',
+  );
 
 let loading: Promise<unknown> | undefined;
 

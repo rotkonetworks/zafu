@@ -3,21 +3,23 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { x25519 } from '@noble/curves/ed25519';
 import { bytesToHex } from '@noble/hashes/utils';
 import { pqKeyAuthMessage } from '@zafu/pq';
-import { CONNECT_KA_SUITE } from '@zafu/protocol';
+import { CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
 import type { Contact } from '../../state/contacts';
 import { pairId } from '../../people/protocol';
 import { createConnectListener, friendsOf, verifiedPeer, type ConnectDeps } from './connect';
 
 const APP = 'https://zk.poker';
 
-const person = (origin = APP) => {
+const person = (origin = APP, mike?: string) => {
   const sk = ed25519.utils.randomPrivateKey();
   const ka = bytesToHex(x25519.getPublicKey(x25519.utils.randomPrivateKey()));
-  const msg = pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, Buffer.from(ka, 'hex'));
+  const sig = (suite: string, key: string) =>
+    bytesToHex(ed25519.sign(pqKeyAuthMessage(suite, origin, 0, Buffer.from(key, 'hex')), sk));
   return {
     pubkey: bytesToHex(ed25519.getPublicKey(sk)),
     ka,
-    ka_sig: bytesToHex(ed25519.sign(msg, sk)),
+    ka_sig: sig(CONNECT_KA_SUITE, ka),
+    ...(mike ? { mike, mike_sig: sig(CONNECT_MIKE_SUITE, mike) } : {}),
   };
 };
 
@@ -50,6 +52,15 @@ describe('zafu_connect', () => {
   it('takes a peer whose key signs its KA key for this site', () => {
     const p = person();
     expect(verifiedPeer(APP, p)).toEqual(p);
+  });
+
+  it('takes a signed MIKE key along, and refuses the peer when it does not verify', () => {
+    const p = person(APP, 'ab'.repeat(96));
+    expect(verifiedPeer(APP, p)).toEqual(p);
+    // swapped, unsigned, or half there: the whole peer is refused, never quietly X25519
+    expect(verifiedPeer(APP, { ...p, mike: 'cd'.repeat(96) })).toBeUndefined();
+    expect(verifiedPeer(APP, { ...p, mike_sig: undefined })).toBeUndefined();
+    expect(verifiedPeer(APP, { ...p, mike: 'ab'.repeat(80) })).toBeUndefined();
   });
 
   it('refuses a swapped KA key, and a key signed for another site', () => {
