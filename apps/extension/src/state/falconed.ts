@@ -6,6 +6,8 @@
  */
 
 import init, { FalconedKey, falconedVerify as verifyIn } from '@repo/falconed-wasm';
+import { setCardPqVerifier } from '@repo/wallet/networks/zcash/card-v2';
+import { pqContactsOn } from './mike';
 
 export const FALCONED_PUBLIC_KEY_BYTES = 929;
 export const FALCONED_SIGNATURE_BYTES = 730;
@@ -46,4 +48,34 @@ export const falconedVerify = async (
 ): Promise<boolean> => {
   await ready();
   return verifyIn(publicKey, message, signature);
+};
+
+/**
+ * Cards check their falconed signature while post-quantum contacts are on
+ * (card-v2 `setCardPqVerifier`); off, they read as an older zafu reads them,
+ * so nobody with it on goes unheard. Each realm runs this at start and again
+ * whenever the experiments change.
+ */
+export const syncCardPq = async (): Promise<void> => {
+  if (await pqContactsOn()) {
+    await ready();
+    setCardPqVerifier(verifyIn);
+  } else {
+    setCardPqVerifier(undefined);
+  }
+};
+
+/** run syncCardPq now and on every experiments change; never throws */
+export const followCardPq = (): void => {
+  const run = () => void syncCardPq().catch(() => undefined);
+  run();
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && ('experiments' in changes || 'betaFeatures' in changes)) {
+        run();
+      }
+    });
+  } catch {
+    // no extension storage (tests)
+  }
 };

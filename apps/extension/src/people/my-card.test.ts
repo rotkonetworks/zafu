@@ -107,11 +107,16 @@ describe('your card for someone', () => {
       relay: CARD_DEFAULT_RELAY,
       caps: base.caps,
       mike: false,
+      pq: false,
     };
     expect(isStale(given, now)).toBe(false);
     // turning pqContacts on or off sends an update, which is how both sides move
     expect(isStale(given, { ...now, mike: true })).toBe(true);
     expect(isStale({ ...given, mike: true }, now)).toBe(true);
+    // turning post-quantum contacts on sends a falconed-signed update; off never sends one back
+    expect(isStale(given, { ...now, pq: true })).toBe(true);
+    expect(isStale({ ...given, falconed: true }, { ...now, pq: true })).toBe(false);
+    expect(isStale({ ...given, falconed: true }, now)).toBe(false);
     expect(isStale(undefined, now)).toBe(true);
     expect(isStale(given, { ...now, zcash: '22'.repeat(43) })).toBe(true);
     expect(isStale(given, { ...now, relay: 'https://relay.example.org' })).toBe(true);

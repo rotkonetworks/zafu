@@ -193,7 +193,7 @@ describe('card v2', () => {
     expect(mikeKeyOf(read)).toBe('01'.repeat(MIKE_KEY_BYTES));
     // the key is under the signature: dropping or changing it breaks the card
     const tampered = Uint8Array.from(signed);
-    tampered[signed.length - 64 - 1] ^= 1;
+    tampered[signed.length - 64 - 1]! ^= 1;
     expect(readCardV2(tampered)).toBeNull();
 
     const theirs: CardV2 = { ...withPenumbra, ext: [mike(2)] };

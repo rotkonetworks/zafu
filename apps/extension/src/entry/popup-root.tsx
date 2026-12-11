@@ -15,6 +15,7 @@ import { isSidePanel } from '../utils/popup-detection';
 import { announceSidePanelPresence } from '../side-panel-presence';
 import { announceUiOpenPresence } from '../state/ui-open-presence';
 import { followAutoLock } from '../auto-lock';
+import { followCardPq } from '../state/falconed';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { installGracefulNetworkErrorHandler } from '../utils/graceful-network-errors';
 import { noteContextInvalidated } from '../utils/reload-notice';
@@ -38,6 +39,7 @@ import '../styles/view-transitions.css';
 // those to console.debug; every other rejection still surfaces loudly, so
 // real bugs are not hidden. Installed before first render on purpose.
 installGracefulNetworkErrorHandler();
+followCardPq();
 installRegistryIcons();
 // the person using this page is what keeps the wallet unlocked (auto-lock)
 trackActivity();

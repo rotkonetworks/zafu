@@ -245,6 +245,7 @@ const mikeHalves = async (
       keys.seed.fill(0);
       keys.kaSeed.fill(0);
       keys.mikeSeed.fill(0);
+      keys.falconedSeed.fill(0);
       keys.xwingSeed.fill(0);
     }
   }
@@ -293,6 +294,7 @@ const rootSecretsWith = (
         keys.seed.fill(0);
         keys.kaSeed.fill(0);
         keys.mikeSeed.fill(0);
+        keys.falconedSeed.fill(0);
         keys.xwingSeed.fill(0);
       }
     } catch {

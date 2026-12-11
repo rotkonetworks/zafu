@@ -1344,6 +1344,8 @@ export interface RelationshipKeys extends XidKeys {
   kaSeed: Uint8Array;
   /** MIKE seed: the post-quantum half of discovery, when both cards carry a MIKE key */
   mikeSeed: Uint8Array;
+  /** falconed seed: the post-quantum key that signs this relationship's cards beside `seed` */
+  falconedSeed: Uint8Array;
 }
 
 /**
@@ -1354,6 +1356,7 @@ export interface RelationshipKeys extends XidKeys {
  *   ka          = x25519 seed  HKDF(rel, "contact-ka")
  *   xwing       = X-Wing seed  HKDF(rel, "xwing")
  *   mike        = MIKE seed    HKDF(rel, "contact-mike")
+ *   falconed    = falconed seed HKDF(rel, "falconed")
  *
  * `j` is a per-(wallet, gen) counter that only grows, so a relationship is
  * regenerable from the seed and an index, and two people never hold keys
@@ -1381,8 +1384,9 @@ export const deriveRelationshipKeys = (
     );
     const kaSeed = hkdfLabel(rel, 'contact-ka');
     const mikeSeed = hkdfLabel(rel, 'contact-mike');
+    const falconedSeed = hkdfLabel(rel, 'falconed');
     const kaPublicKey = bytesToHex(x25519.getPublicKey(kaSeed));
-    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed };
+    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed, falconedSeed };
   });
 };
 
@@ -1571,6 +1575,7 @@ export async function findRelationship(
       k.seed.fill(0);
       k.kaSeed.fill(0);
       k.mikeSeed.fill(0);
+      k.falconedSeed.fill(0);
       k.xwingSeed.fill(0);
       if (hit) {
         return { gen: Number(g), j };

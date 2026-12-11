@@ -61,6 +61,7 @@ const useSeal = (contactId: string) => {
       k.seed.fill(0);
       k.kaSeed.fill(0);
       k.mikeSeed.fill(0);
+      k.falconedSeed.fill(0);
       k.xwingSeed.fill(0);
       setMine(k.pubkey);
     });

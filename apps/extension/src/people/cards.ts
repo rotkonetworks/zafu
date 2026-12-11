@@ -34,16 +34,18 @@ import {
   Cap,
   answersOf,
   cardB64,
+  CardExt,
+  falconedKeyOf,
   fromB64url,
   pairMikeOf,
   readCardV2,
-  signCardV2,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
 import { wordlists } from 'bip39';
 import { openAnswer, sealAnswer, SEALED_BODY } from './card-answer';
 import type { RelationshipKeys } from '../state/identity';
 import { firstPairSecret } from './pair-mike';
+import { signCard } from './sign-card';
 import { ephemeralIdentity } from './keys';
 import { PAIR_SCOPE } from './pairs';
 import { pairId } from './protocol';
@@ -136,8 +138,10 @@ export const changed = (from: CardV2, to: CardV2) =>
 /** what an update does: kept as it is, asked about first, or refused */
 export const updateKind = (from: CardV2, to: CardV2): 'kept' | 'asked' | 'refused' => {
   const c = changed(from, to);
-  // the pair key makes this room's secret: a card for this relationship never changes it
-  return c.includes('pairKa')
+  // the pair key makes this room's secret: a card for this relationship never changes it;
+  // and once their cards are signed by falconed, one without it, or with another, is no card of theirs
+  const pqKey = falconedKeyOf(from);
+  return c.includes('pairKa') || (pqKey && falconedKeyOf(to) !== pqKey)
     ? 'refused'
     : c.some(k => (ASKED as readonly string[]).includes(k))
       ? 'asked'
@@ -300,9 +304,9 @@ export const createCards = (deps: CardDeps) => {
       return;
     }
     const keys = await deps.relKeys(pair.walletId, pair.signer.gen, pair.signer.j);
-    const signed = signCardV2(
+    const signed = await signCard(
       { ...mine, kind: 'answer', answers: answersOf(theirs.key), created: minutes(now()) },
-      keys.seed,
+      keys,
     );
     await api.send(pair.id, CARD_BODY + cardB64(signed), 'action');
     await api.updateRoom(pair.id, r => ({
@@ -691,7 +695,8 @@ export const createCards = (deps: CardDeps) => {
       throw new Error('that card is not here');
     }
     const keys = await deps.relKeys(room.walletId, room.signer.gen, room.signer.j);
-    const close = signCardV2(
+    const pqKey = falconedKeyOf(card);
+    const close = await signCard(
       {
         kind: 'close',
         revision: card.revision + 1,
@@ -700,8 +705,9 @@ export const createCards = (deps: CardDeps) => {
         relay: card.relay,
         caps: 0,
         created: minutes(now()),
+        ...(pqKey ? { ext: [{ tag: CardExt.falconedKey, value: hexToBytes(pqKey) }] } : {}),
       },
-      keys.seed,
+      keys,
     );
     if (room.card.state === 'cancelled' || room.card.state === 'answered') {
       return { ok: true };

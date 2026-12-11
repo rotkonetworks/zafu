@@ -69,9 +69,36 @@ export const Cap = {
 export const CardExt = {
   /** MIKE post-quantum key-agreement key, RigorousMIKE level I (people discovery) */
   mike: 1,
+  /** falconed public key (ed25519 + Falcon-512): signs the card beside the inception key */
+  falconedKey: 2,
+  /** falconed signature over the card up to here (always the last field) */
+  falconedSig: 3,
 } as const;
 
 export const MIKE_KEY_BYTES = 96;
+export const FALCONED_KEY_BYTES = 929;
+export const FALCONED_SIG_BYTES = 730;
+const CARD_PQ_DOMAIN = 'zafu-card-v2-falconed';
+
+/** a synchronous falconed verifier (the loaded wasm's falconedVerify) */
+export type CardPqVerify = (key: Uint8Array, msg: Uint8Array, sig: Uint8Array) => boolean;
+let pqVerify: CardPqVerify | undefined;
+
+/**
+ * Set once falconed has loaded (post-quantum contacts on): from then on a
+ * card with a falconed key reads only when its falconed signature holds too.
+ * Without a verifier a card reads as an older zafu reads it, on its
+ * inception key alone, so a zafu with this off still hears people with it on.
+ */
+export const setCardPqVerifier = (v: CardPqVerify | undefined): void => {
+  pqVerify = v;
+};
+
+/** the card's falconed public key, hex, when it carries a well-formed one */
+export const falconedKeyOf = (c: CardV2): string | undefined => {
+  const e = c.ext?.find(x => x.tag === CardExt.falconedKey);
+  return e?.value.length === FALCONED_KEY_BYTES ? bytesToHex(e.value) : undefined;
+};
 
 /** the card's MIKE key, hex, when it carries a well-formed one */
 export const mikeKeyOf = (c: CardV2): string | undefined => {
@@ -224,6 +251,34 @@ export const signCardV2 = (card: CardV2, seed: Uint8Array): Uint8Array => {
   return new Uint8Array([...b, ...ed25519.sign(preimage(b), seed)]);
 };
 
+/**
+ * The card signed by both keys: the falconed key rides as field 2, the
+ * falconed signature over everything before it as field 3 (last), and the
+ * inception key signs the whole as always.
+ */
+export const signCardV2Pq = async (
+  card: CardV2,
+  seed: Uint8Array,
+  falconedKey: Uint8Array,
+  falconedSign: (msg: Uint8Array) => Promise<Uint8Array>,
+): Promise<Uint8Array> => {
+  if (falconedKey.length !== FALCONED_KEY_BYTES) {
+    throw new Error('a falconed key is 929 bytes');
+  }
+  const others = (card.ext ?? []).filter(
+    e => e.tag !== CardExt.falconedKey && e.tag !== CardExt.falconedSig,
+  );
+  const base: CardV2 = {
+    ...card,
+    ext: [...others, { tag: CardExt.falconedKey, value: falconedKey }],
+  };
+  const sig = await falconedSign(new Uint8Array([...enc.encode(CARD_PQ_DOMAIN), ...body(base)]));
+  return signCardV2(
+    { ...base, ext: [...base.ext!, { tag: CardExt.falconedSig, value: sig }] },
+    seed,
+  );
+};
+
 /** the relay a card names, or null when it names plain http off this computer */
 const relayOf = (host: string): string | null => {
   if (!host) {
@@ -240,6 +295,47 @@ export const readCardV2 = (bytes: Uint8Array): CardV2 | null => parse(bytes)?.ca
 export const exactCardV2 = (bytes: Uint8Array): Uint8Array | null => {
   const p = parse(bytes);
   return p ? bytes.slice(0, p.end) : null;
+};
+
+/**
+ * The falconed part of a card: absent, or exactly a 929-byte key and, last, a
+ * 730-byte signature over the card without that last field. The shape is
+ * always checked; the signature whenever a verifier is set.
+ */
+const pqHolds = (
+  signed: Uint8Array,
+  countAt: number,
+  ext: { tag: number; value: Uint8Array }[],
+): boolean => {
+  const keys = ext.filter(e => e.tag === CardExt.falconedKey);
+  const sigs = ext.filter(e => e.tag === CardExt.falconedSig);
+  if (!keys.length && !sigs.length) {
+    return true;
+  }
+  const last = ext.at(-1);
+  if (
+    keys.length !== 1 ||
+    sigs.length !== 1 ||
+    last?.tag !== CardExt.falconedSig ||
+    keys[0]!.value.length !== FALCONED_KEY_BYTES ||
+    last.value.length !== FALCONED_SIG_BYTES
+  ) {
+    return false;
+  }
+  if (!pqVerify) {
+    return true;
+  }
+  // the card as it was before field 3: one field fewer, without its bytes
+  const inner = new Uint8Array([
+    ...signed.subarray(0, countAt),
+    ext.length - 1,
+    ...signed.subarray(countAt + 1, signed.length - (3 + FALCONED_SIG_BYTES)),
+  ]);
+  return pqVerify(
+    keys[0]!.value,
+    new Uint8Array([...enc.encode(CARD_PQ_DOMAIN), ...inner]),
+    last.value,
+  );
 };
 
 const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
@@ -274,6 +370,7 @@ const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
     const caps = u16();
     const name = dec.decode(take(u8()));
     const created = ((u16() << 16) >>> 0) + u16();
+    const countAt = at;
     const ext = Array.from({ length: u8() }, () => {
       const tag = u8();
       return { tag, value: take(u16()).slice() };
@@ -282,6 +379,9 @@ const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
     const sig = take(SIG);
     const relay = relayOf(host);
     if (!relay || b.subarray(at).some(x => x !== 0) || !verifies(sig, preimage(signed), key)) {
+      return null;
+    }
+    if (!pqHolds(signed, countAt, ext)) {
       return null;
     }
     const card: CardV2 = {

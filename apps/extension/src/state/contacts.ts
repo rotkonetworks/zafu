@@ -187,6 +187,8 @@ export interface GivenCard {
   caps: number;
   /** it carried your MIKE key: with one on their latest card, discovery adds MIKE */
   mike?: true;
+  /** it was signed by falconed too: every later card to them is as well */
+  falconed?: true;
 }
 
 /** the v2 fields a contact carries */

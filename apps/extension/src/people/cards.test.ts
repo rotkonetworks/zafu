@@ -19,7 +19,9 @@ import {
   CARD_DEFAULT_RELAY,
   Cap,
   CardExt,
+  falconedKeyOf,
   mikeKeyOf,
+  setCardPqVerifier,
   answersOf,
   cardB64,
   signCardV2,
@@ -27,6 +29,20 @@ import {
 } from '@repo/wallet/networks/zcash/card-v2';
 import { deriveRelationshipKeys, pairSecret, xidOf } from '../state/identity';
 import { mikeKey } from '../state/mike';
+import { signCard } from './sign-card';
+import { falconedPublicKey } from '../state/falconed';
+import * as falconedWasm from '@repo/falconed-wasm';
+
+// zafu's falconed build, loaded the same way
+vi.mock('@repo/falconed-wasm', async importOriginal => {
+  const m = await importOriginal<typeof import('@repo/falconed-wasm')>();
+  const wasm = readFileSync(
+    fileURLToPath(
+      new URL('../../../../packages/falconed-wasm/falconed_wasm_bg.wasm', import.meta.url),
+    ),
+  );
+  return { ...m, default: () => Promise.resolve(m.initSync({ module: wasm })) };
+});
 
 // zafu's MIKE build, loaded from its bytes as node cannot fetch it
 vi.mock('@repo/mike-wasm', async importOriginal => {
@@ -42,6 +58,7 @@ import {
   CARD_TTL_SENT,
   CARD_TTL_SHOWN,
   changed,
+  updateKind,
   createCards,
   cardRoomId,
   cardRoomSecret,
@@ -205,6 +222,91 @@ const asLinkHolder = async (
 };
 
 describe('add a person', () => {
+  test('falconed-signed cards: show, answer, confirm and chat, and no update may drop the key', async () => {
+    await falconedPublicKey(new Uint8Array(32)); // loads the wasm
+    setCardPqVerifier(falconedWasm.falconedVerify);
+    try {
+      const { transport } = board();
+      const clock = { t: Date.UTC(2026, 9, 4, 12) };
+      const alice = person('wa', ALICE, transport, clock);
+      const bob = person('wb', BOB, transport, clock);
+      const pqCard = async (phrase: string, j: number, o: Partial<CardV2> = {}) => {
+        const k = deriveRelationshipKeys(phrase, 0, j);
+        return cardB64(
+          await signCard(
+            {
+              kind: 'card',
+              revision: 0,
+              key: k.pubkey,
+              pairKa: k.kaPublicKey,
+              relay: CARD_DEFAULT_RELAY,
+              caps: Cap.chat | Cap.mailbox | Cap.sealed,
+              created: 29_000_000,
+              ...o,
+            },
+            k,
+            true,
+          ),
+        );
+      };
+      const aCard = await pqCard(ALICE, 0);
+      const aKey = readB64Card(aCard)!.key;
+      expect(falconedKeyOf(readB64Card(aCard)!)).toBeDefined();
+      const bAnswer = await pqCard(BOB, 3, { kind: 'answer', answers: answersOf(aKey) });
+      const bKey = readB64Card(bAnswer)!.key;
+
+      await alice.op('card-open', { card: aCard, contactId: 'ken-id', gen: 0, j: 0 });
+      await bob.op('card-answer', {
+        theirs: aCard,
+        answer: bAnswer,
+        contactId: 'a-id',
+        gen: 0,
+        j: 3,
+      });
+      clock.t += 60_000;
+      await alice.service.open();
+      await alice.op('card-choose', { roomId: cardRoomId(aKey), key: bKey, checked: true });
+      expect(alice.room(pairId('ken-id'))!.secret).toBe(bob.room(pairId('a-id'))!.secret);
+
+      // the confirmation A posts back is signed by falconed too, and B takes it
+      clock.t += 60_000;
+      await bob.service.check();
+      const confirmed = bob.room(pairId('a-id'))?.pair?.v2;
+      expect(confirmed?.confirmed).toBeGreaterThan(0);
+      expect(falconedKeyOf(readB64Card(confirmed!.latest)!)).toBe(
+        falconedKeyOf(readB64Card(aCard)!),
+      );
+      expect(await alice.service.say(pairId('ken-id'), 'hi ken')).toBe('sent');
+      clock.t += 6 * 60_000;
+      await bob.service.check();
+      expect(bob.lines(pairId('a-id'))).toEqual(['them: hi ken']);
+
+      // an update signed by the inception key alone is refused: never back to ed25519
+      const plain = card(ALICE, 0, { kind: 'update', revision: 5, zcash: '22'.repeat(43) });
+      await alice.op('card-send', { contactId: 'ken-id', card: plain });
+      clock.t += 60_000;
+      await bob.service.check();
+      expect(bob.room(pairId('a-id'))?.pair?.v2?.latest).not.toBe(plain);
+      expect(bob.notes(pairId('a-id'))?.at(-1)).toBe('refused');
+    } finally {
+      setCardPqVerifier(undefined);
+    }
+  });
+
+  test('an update may not drop or swap a falconed key', () => {
+    const key = (b: number) => ({
+      tag: CardExt.falconedKey,
+      value: new Uint8Array(929).fill(b),
+    });
+    const a = readB64Card(card(ALICE, 0))!;
+    const withKey = { ...a, ext: [key(1)] };
+    expect(updateKind(withKey, { ...a, revision: 1 })).toBe('refused');
+    expect(updateKind(withKey, { ...a, revision: 1, ext: [key(2)] })).toBe('refused');
+    expect(updateKind(withKey, { ...a, revision: 1, ext: [key(1)] })).toBe('kept');
+    // a relationship that never had one moves to falconed freely
+    expect(updateKind(a, { ...a, revision: 1, ext: [key(1)] })).toBe('kept');
+  });
+
   test('two cards with MIKE keys make a pair room keyed with MIKE from the first message', async () => {
     const { transport } = board();
     const clock = { t: Date.UTC(2026, 9, 4, 12) };

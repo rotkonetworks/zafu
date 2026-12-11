@@ -18,9 +18,9 @@ import {
   Cap,
   CardExt,
   answersOf,
+  falconedKeyOf,
   cardB64,
   mikeKeyOf,
-  signCardV2,
   withPairMike,
   type CardKind,
   type CardV2,
@@ -46,6 +46,7 @@ import {
 import { useContactAddressSource } from '../hooks/use-contact-address-source';
 import { experimentOnNow, useExperiment } from '../hooks/experiments';
 import { mikeKey } from '../state/mike';
+import { signCard } from './sign-card';
 import { whenHydrated } from '../state/encrypted-storage';
 import { defaultPeopleRelay } from '../config/people-relay';
 import { readB64Card } from './cards';
@@ -76,6 +77,7 @@ export const givenOf = (c: CardV2): GivenCard => ({
   // what a card says about its own room, not about reaching you: never makes it stale
   caps: c.caps & ~Cap.sealed,
   ...(mikeKeyOf(c) ? { mike: true as const } : {}),
+  ...(falconedKeyOf(c) ? { falconed: true as const } : {}),
 });
 
 /** what your card for one person says right now, before it is signed */
@@ -87,6 +89,8 @@ export interface CardNow {
   caps: number;
   /** a MIKE key rides along: pqContacts is on and so is discovery */
   mike: boolean;
+  /** pqContacts is on: cards are signed by falconed too (and stay so once given) */
+  pq: boolean;
 }
 
 /** what you gave them no longer says what you would say now: send an update */
@@ -96,6 +100,7 @@ export const isStale = (given: GivenCard | undefined, now: CardNow): boolean =>
   given.relay !== now.relay ||
   given.caps !== now.caps ||
   !!given.mike !== now.mike ||
+  (now.pq && !given.falconed) ||
   !!given.penumbra !== now.penumbraOn;
 
 /** a contact's address key: their id, then `id:n` once you gave them a new address */
@@ -179,6 +184,7 @@ export const useMyCards = () => {
       }
     }
     const discovery = discoveryOn(await localExtStorage.get('zidDiscovery'));
+    const pq = await experimentOnNow('pqContacts');
     return {
       ...(raw ? { zcash: bytesToHex(raw) } : {}),
       ...(mine?.address.startsWith('utest') ? { testnet: true } : {}),
@@ -186,7 +192,8 @@ export const useMyCards = () => {
       relay: defaultPeopleRelay(await localExtStorage.get('peopleRelay')),
       caps: Cap.chat | Cap.mailbox | Cap.pq | (discovery ? Cap.discovery : 0),
       // a MIKE key only rides where discovery does: nothing else agrees a key with it yet
-      mike: discovery && (await experimentOnNow('pqContacts')),
+      mike: discovery && pq,
+      pq,
     };
   };
 
@@ -234,10 +241,12 @@ export const useMyCards = () => {
       created: minutes(),
       ...(mike ? { ext: [{ tag: CardExt.mike, value: hexToBytes(mike) }] } : {}),
     };
-    const b64 = cardB64(signCardV2(card, keys.seed));
+    // falconed once on, and for good for this person once given
+    const b64 = cardB64(await signCard(card, keys, at.pq || !!o.given?.falconed));
     keys.seed.fill(0);
     keys.kaSeed.fill(0);
     keys.mikeSeed.fill(0);
+    keys.falconedSeed.fill(0);
     keys.xwingSeed.fill(0);
     return { b64, card };
   };
