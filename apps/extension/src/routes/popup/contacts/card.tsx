@@ -16,7 +16,14 @@ import { Input } from '@repo/ui/components/ui/input';
 import { ZidSeal } from '@repo/ui/components/ui/zid-seal';
 import { cn } from '@repo/ui/lib/utils';
 import { bytesToHex } from '@noble/hashes/utils';
-import { Cap, cardV2Memos, fromB64url, type CardV2 } from '@repo/wallet/networks/zcash/card-v2';
+import {
+  CARD_REF_PREFIX,
+  Cap,
+  cardV2Memos,
+  fromB64url,
+  withPairMike,
+  type CardV2,
+} from '@repo/wallet/networks/zcash/card-v2';
 import type { ContactCard } from '@repo/wallet/networks/zcash/memo-codec';
 import { useStore } from '../../../state';
 import { selectEffectiveKeyInfo, selectGetMnemonic } from '../../../state/keyring';
@@ -183,6 +190,7 @@ const Received = ({
         name: call || 'someone',
         zid: card.key,
         pairKa: card.pairKa,
+        ...withPairMike(answer.card, card),
         rel,
         addresses: addressesOf(card),
         cardV2: b64,
@@ -399,7 +407,24 @@ const V1 = ({ card, via }: { card: ContactCard; via: string | null }) => {
 export function CardPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const read = useMemo(() => readCardLink(params.get('card') ?? ''), [params]);
+  const given = params.get('card') ?? '';
+  // a QR carries a short reference: the card itself is fetched from its room
+  const ref = given.startsWith(CARD_REF_PREFIX) ? given : undefined;
+  const [fetched, setFetched] = useState<string | null>();
+  useEffect(() => {
+    if (!ref) {
+      return;
+    }
+    let live = true;
+    void peopleAsk<{ found: boolean; card?: string }>('card-fetch', { ref })
+      .then(r => live && setFetched(r.found && r.card ? r.card : null))
+      .catch(() => live && setFetched(null));
+    return () => {
+      live = false;
+    };
+  }, [ref]);
+  const raw = ref ? (fetched ?? '') : given;
+  const read = useMemo(() => readCardLink(raw), [raw]);
   const via = params.get('via');
   const rooms = useMyRooms();
   const saved = useStore(s =>
@@ -420,7 +445,16 @@ export function CardPage() {
         title={v2?.card?.name ? `add ${v2.card.name}` : 'add a person'}
         backPath={PopupPath.INBOX_SCAN}
       />
-      {!read ? (
+      {ref && fetched === undefined ? (
+        <main className='flex grow flex-col gap-4 px-4 py-5'>
+          <span className='text-sm text-fg-muted'>finding their card on the relay…</span>
+        </main>
+      ) : ref && !fetched ? (
+        <Invalid
+          why='their card is not on the relay any more, or it could not be reached just now.'
+          next='please ask them for their card link, or to show the code again.'
+        />
+      ) : !read ? (
         <Invalid why='this is not a zafu card.' next='please ask them for their card link.' />
       ) : read.v === 1 ? (
         <V1 card={read.card} via={via} />

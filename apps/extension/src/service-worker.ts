@@ -31,6 +31,7 @@ import { externalMessageListener } from './message/listen/external-easteregg';
 import { encryptionMessageListener } from './message/listen/external-encryption';
 import { contactDiscoveryListener } from './message/listen/contact-discovery';
 import { startDiscoveryPresence } from './discovery-presence-port';
+import { followCardPq } from './state/falconed';
 import {
   contactDiscoveryRequestListener,
   contactDiscoveryRequestResultListener,
@@ -664,6 +665,7 @@ listenExternal(contactDiscoveryListener);
 // presence for a granted site's open page, held over its content script's
 // port; nothing here runs while no granted page is open
 startDiscoveryPresence();
+followCardPq();
 
 // listen for the contact-discovery CONSENT request
 // (zafu_request_contact_discovery): an app asks the user to turn the
@@ -763,6 +765,7 @@ chrome.alarms.onAlarm.addListener(async alarm => {
         await chrome.storage.session.remove([
           'passwordKey',
           'identityKeys',
+          'mikeShared',
           'signGraceUntil',
           'swapUnlock',
           'retiredPasswordKey',

@@ -16,9 +16,12 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { bech32mAddress, addressFromBech32m } from '@penumbra-zone/bech32m/penumbra';
 import {
   Cap,
+  CardExt,
   answersOf,
+  falconedKeyOf,
   cardB64,
-  signCardV2,
+  mikeKeyOf,
+  withPairMike,
   type CardKind,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
@@ -41,6 +44,9 @@ import {
   type GivenCard,
 } from '../state/contacts';
 import { useContactAddressSource } from '../hooks/use-contact-address-source';
+import { experimentOnNow, useExperiment } from '../hooks/experiments';
+import { mikeKey } from '../state/mike';
+import { signCard } from './sign-card';
 import { whenHydrated } from '../state/encrypted-storage';
 import { defaultPeopleRelay } from '../config/people-relay';
 import { readB64Card } from './cards';
@@ -70,6 +76,8 @@ export const givenOf = (c: CardV2): GivenCard => ({
   relay: c.relay,
   // what a card says about its own room, not about reaching you: never makes it stale
   caps: c.caps & ~Cap.sealed,
+  ...(mikeKeyOf(c) ? { mike: true as const } : {}),
+  ...(falconedKeyOf(c) ? { falconed: true as const } : {}),
 });
 
 /** what your card for one person says right now, before it is signed */
@@ -79,6 +87,10 @@ export interface CardNow {
   penumbraOn: boolean;
   relay: string;
   caps: number;
+  /** a MIKE key rides along: pqContacts is on and so is discovery */
+  mike: boolean;
+  /** pqContacts is on: cards are signed by falconed too (and stay so once given) */
+  pq: boolean;
 }
 
 /** what you gave them no longer says what you would say now: send an update */
@@ -87,6 +99,8 @@ export const isStale = (given: GivenCard | undefined, now: CardNow): boolean =>
   given.zcash !== now.zcash ||
   given.relay !== now.relay ||
   given.caps !== now.caps ||
+  !!given.mike !== now.mike ||
+  (now.pq && !given.falconed) ||
   !!given.penumbra !== now.penumbraOn;
 
 /** a contact's address key: their id, then `id:n` once you gave them a new address */
@@ -108,6 +122,7 @@ export const contactFromAnswer = (
     name: answer.name || room.card.introduced?.name || 'someone',
     zid: answer.key,
     pairKa: answer.pairKa,
+    ...withPairMike(mine, answer),
     rel: { walletId, gen: room.signer.gen, j: room.signer.j },
     addresses: addressesOf(answer),
     cardV2: room.card.answer,
@@ -169,12 +184,22 @@ export const useMyCards = () => {
       }
     }
     const discovery = discoveryOn(await localExtStorage.get('zidDiscovery'));
+    const pq = await experimentOnNow('pqContacts');
+    const sessions = await experimentOnNow('pqSessions');
     return {
       ...(raw ? { zcash: bytesToHex(raw) } : {}),
       ...(mine?.address.startsWith('utest') ? { testnet: true } : {}),
       penumbraOn,
       relay: defaultPeopleRelay(await localExtStorage.get('peopleRelay')),
-      caps: Cap.chat | Cap.mailbox | Cap.pq | (discovery ? Cap.discovery : 0),
+      caps:
+        Cap.chat |
+        Cap.mailbox |
+        Cap.pq |
+        (discovery ? Cap.discovery : 0) |
+        (sessions ? Cap.session : 0),
+      // a MIKE key only rides where discovery does: nothing else agrees a key with it yet
+      mike: discovery && pq,
+      pq,
     };
   };
 
@@ -206,6 +231,7 @@ export const useMyCards = () => {
     const mnemonic = await getMnemonic(keyInfo.id);
     const at = await now(o.contactId, o.addrGen);
     const keys = deriveRelationshipKeys(mnemonic, o.rel.gen, o.rel.j);
+    const mike = at.mike ? await mikeKey(keys.mikeSeed) : undefined;
     const card: CardV2 = {
       kind,
       revision: o.rev,
@@ -219,10 +245,14 @@ export const useMyCards = () => {
       // only a card you show is answered in its room: it says it reads sealed answers
       caps: at.caps | (kind === 'card' ? Cap.sealed : 0),
       created: minutes(),
+      ...(mike ? { ext: [{ tag: CardExt.mike, value: hexToBytes(mike) }] } : {}),
     };
-    const b64 = cardB64(signCardV2(card, keys.seed));
+    // falconed once on, and for good for this person once given
+    const b64 = cardB64(await signCard(card, keys, at.pq || !!o.given?.falconed));
     keys.seed.fill(0);
     keys.kaSeed.fill(0);
+    keys.mikeSeed.fill(0);
+    keys.falconedSeed.fill(0);
     keys.xwingSeed.fill(0);
     return { b64, card };
   };
@@ -271,6 +301,7 @@ export const useCardSync = (): void => {
   const cards = useMyCards();
   const { walletId } = cards;
   const penumbraOn = useStore(s => selectEnabledNetworks(s).includes('penumbra'));
+  const mikeOn = useExperiment('pqContacts');
   const [relay, setRelay] = useState<string>();
   // nothing is written before this window read its contacts: a write from the
   // empty list it starts with would replace everyone stored
@@ -340,7 +371,9 @@ export const useCardSync = (): void => {
     }
     for (const person of contacts) {
       const joined = rooms.some(r => r.id === pairId(person.id) && r.joined);
-      const inputs = [person.id, person.addrGen, person.given?.rev, penumbraOn, relay].join('|');
+      const inputs = [person.id, person.addrGen, person.given?.rev, penumbraOn, mikeOn, relay].join(
+        '|',
+      );
       if (!joined || !isMutual(person, walletId) || checked.has(inputs)) {
         continue;
       }
@@ -369,6 +402,7 @@ export const useCardSync = (): void => {
     hydrated,
     cards.ready,
     penumbraOn,
+    mikeOn,
     relay,
     addContact,
     updateContact,

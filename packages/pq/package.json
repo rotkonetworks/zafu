@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "@noble/ciphers": "^2.3.0",
+    "@noble/curves": "^1.9.7",
     "@noble/post-quantum": "^0.7.1",
     "@noble/hashes": "^1.8.0"
   },

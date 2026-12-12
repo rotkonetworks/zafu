@@ -1505,3 +1505,90 @@ describe('room: a read is bounded by the room, not by discovery', () => {
     expect(pulled).toBeLessThanOrEqual(limits.maxBodyBytes + 2 * chunk.byteLength);
   });
 });
+
+describe('room - long signatures (0x05)', () => {
+  // a stand-in post-quantum half: 730 bytes the data fixes, so a reader can check it
+  const pqPart = async (data: Uint8Array): Promise<Uint8Array> => {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(data)));
+    return Uint8Array.from({ length: 730 }, (_, i) => h[i % 32]! ^ (i & 0xff));
+  };
+  const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  const longIdentity = (id: ZidIdentity, name: string, pinned: Set<string>): RoomIdentity => ({
+    pubkey: id.pubkey,
+    name,
+    sign: id.sign,
+    signLong: async data => (await id.sign(data)) + hex(await pqPart(data)),
+    verify: async (data, sig, pubkey) => {
+      if (sig.length === 128) {
+        return id.verify(data, sig, pubkey);
+      }
+      return (
+        sig.length === (64 + 730) * 2 &&
+        (await id.verify(data, sig.slice(0, 128), pubkey)) &&
+        sig.slice(128) === hex(await pqPart(data))
+      );
+    },
+    requiresLong: author => pinned.has(author),
+  });
+
+  it('a long-signing member writes 0x05 records that verify, in a group-sized room', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const b = guest(2);
+    const pins = new Set([a.pubkey, b.pubkey]);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    const alice = openRoom(longIdentity(a, 'alice', pins), opts);
+    const bob = openRoom(longIdentity(b, 'bob', pins), opts);
+    // a card-sized body still fits beside a 794-byte signature
+    const card = 'zp2:card:' + 'A'.repeat(2700);
+    await alice.send(card);
+    const got = await bob.sync();
+    expect(got.dropped).toEqual([]);
+    expect(got.messages.map(m => m.body)).toEqual([card]);
+    expect(maxBodyBytes('alice', '', 0x05, GROUP_ROOM_PLAINTEXT_BYTES)).toBeGreaterThan(2700);
+  });
+
+  it('a pinned author speaking with a short signature is refused; an unpinned one is heard', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    // alice writes 0x04 (no signLong): a downgrade, or a forger with only her classical key
+    await openRoom(asIdentity(a, 'alice'), opts).send('hello');
+    const strict = await openRoom(longIdentity(guest(2), 'bob', new Set([a.pubkey])), opts).sync();
+    expect(strict.messages).toEqual([]);
+    expect(strict.dropped.map(d => d.reason).join(' ')).toContain(
+      'short signature from a post-quantum author',
+    );
+    const lax = await openRoom(longIdentity(guest(3), 'carol', new Set()), opts).sync();
+    expect(lax.messages.map(m => m.body)).toEqual(['hello']);
+  });
+
+  it('a tampered post-quantum half is refused', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    const liar: RoomIdentity = {
+      ...longIdentity(a, 'alice', new Set()),
+      signLong: async data => (await a.sign(data)) + '00'.repeat(730),
+    };
+    await openRoom(liar, opts).send('forged');
+    const got = await openRoom(longIdentity(guest(2), 'bob', new Set()), opts).sync();
+    expect(got.messages).toEqual([]);
+    expect(got.dropped.map(d => d.reason).join(' ')).toContain('bad signature');
+  });
+});

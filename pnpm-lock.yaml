@@ -225,6 +225,12 @@ importers:
       '@repo/wallet':
         specifier: workspace:*
         version: link:../../packages/wallet
+      '@repo/falconed-wasm':
+        specifier: workspace:*
+        version: link:../../packages/falconed-wasm
+      '@repo/mike-wasm':
+        specifier: workspace:*
+        version: link:../../packages/mike-wasm
       '@repo/zcash-wasm':
         specifier: workspace:*
         version: link:../../packages/zcash-wasm
@@ -491,6 +497,10 @@ importers:
         specifier: ^8.5.0
         version: 8.5.0(jiti@2.7.0)(postcss@8.5.26)(tsx@4.23.12)(typescript@5.9.3)(yaml@2.9.0)
 
+  packages/falconed-wasm: {}
+
+  packages/mike-wasm: {}
+
   packages/mock-chrome:
     devDependencies:
       '@types/chrome':
@@ -505,6 +515,9 @@ importers:
       '@noble/ciphers':
         specifier: ^2.3.0
         version: 2.3.0
+      '@noble/curves':
+        specifier: ^1.9.7
+        version: 1.9.7
       '@noble/hashes':
         specifier: ^1.8.0
         version: 1.8.0

@@ -41,14 +41,19 @@ import {
 import { packFrost } from './frost-room';
 import { inviteFor } from './door-run';
 import { verify } from './keys';
-import { joinMac } from './lx';
+import { joinMac, roomIdOf } from './lx';
+import { groupSign, pqidBody, pqidsIn, readyFor } from './group-pq';
+
+import { pqContactsOn } from '../state/mike';
 import type { Gate, PeopleApi, PeopleService, RecordHandler } from './service';
 import { PeopleNeedsRelay } from './service';
 import type { DoorHeard, GroupMember, PeopleRoom } from './vault';
-import { ed25519 } from '@noble/curves/ed25519';
 import { genesisId, inviteId, joinId, sigMessage, type Genesis } from '@zafu/zirc/leaderless';
 import { presenceEpoch } from '@zafu/zid';
 import { OLD_CODE_RE, groupId, normalizeCode } from './protocol';
+
+/** a member's falconed key is said again within the relay's 48 h */
+const PQID_RESEND_MS = 20 * 3600_000;
 
 export interface GroupDeps {
   walletId: () => Promise<string | undefined>;
@@ -135,8 +140,6 @@ export const createGroups = (deps: GroupDeps) => {
   const keysFor = (room: Pick<PeopleRoom, 'walletId' | 'signer'>) =>
     deps.keys(room.walletId, room.signer.gen, room.signer.G!);
 
-  const sign = (k: XidKeys, id: string) => bytesToHex(ed25519.sign(sigMessage(id), k.seed));
-
   /** what a member calls itself here, and the key a new room secret is sealed to */
   const hello = (api: PeopleApi, room: PeopleRoom, k: XidKeys) =>
     api.send(
@@ -185,7 +188,8 @@ export const createGroups = (deps: GroupDeps) => {
     };
     const i = inviteFor(door, room, k.pubkey);
     const id = inviteId(i);
-    for (const b of await packFrost({ t: 'i', v: 2, id, i, sig: sign(k, id) })) {
+    const sig = await groupSign(room, k, sigMessage(id));
+    for (const b of await packFrost({ t: 'i', v: 2, id, i, sig })) {
       await api.send(room.id, b, 'action');
     }
     await api.addRoom(door);
@@ -544,7 +548,7 @@ export const createGroups = (deps: GroupDeps) => {
       v: 2,
       id: I,
       j,
-      js: sign(keys, id),
+      js: await groupSign(room, keys, sigMessage(id)),
       jm: joinMac(mk, id),
     })) {
       await svc.api.send(room.id, b, 'action');
@@ -582,10 +586,25 @@ export const createGroups = (deps: GroupDeps) => {
    * What members say about themselves (a hello: their name and seal key),
    * and, in a group an older zafu made, its founder's roster log and names.
    */
-  const onGroup: RecordHandler = async (room, records) => {
+  const onGroup: RecordHandler = async (room, records, api) => {
     const g = room.group;
     if (!g) {
       return undefined;
+    }
+    await readyFor(room);
+    // falconed keys members said; and ours while pqContacts is on, said again
+    // within the relay's 48 h so a member who joins later can pin us too
+    const pqOn = await pqContactsOn();
+    const { pins: pq, conflicts: twoKeys } = pqOn
+      ? await pqidsIn(room, records)
+      : { pins: {} as Record<string, { key: string; at: number }>, conflicts: [] as string[] };
+    const here = roomIdOf(room);
+    const at = now();
+    let pqSaid: { room: string; at: number } | undefined;
+    if (pqOn && !g.gone && (g.pqSaid?.room !== here || at - g.pqSaid.at > PQID_RESEND_MS)) {
+      const k = await keysFor(room);
+      await api.send(room.id, await pqidBody(room, k), 'action');
+      pqSaid = { room: here, at };
     }
     const wires = records
       .map(m => ({ m, w: decodeWire(m.body) }))
@@ -634,7 +653,19 @@ export const createGroups = (deps: GroupDeps) => {
         }
       }
     }
-    if (log === g.log && !heard && !Object.keys(said).length) {
+    const newConflict = twoKeys.filter(k => !g.pq?.[k] && !g.pqConflict?.includes(k));
+    const fresh = Object.fromEntries(
+      Object.entries(pq).filter(([k]) => !g.pq?.[k] && !g.pqConflict?.includes(k)),
+    );
+    const newPq = Object.keys(fresh).length > 0;
+    if (
+      log === g.log &&
+      !heard &&
+      !Object.keys(said).length &&
+      !newPq &&
+      !pqSaid &&
+      !newConflict.length
+    ) {
       return undefined;
     }
     // applied to the room as it is NOW. A legacy log only grows, so the longer
@@ -650,6 +681,28 @@ export const createGroups = (deps: GroupDeps) => {
           log: next,
           names,
           seals: { ...cur.seals, ...seals },
+          // the first key a member said stays theirs
+          ...(newPq || cur.pq
+            ? {
+                pq: {
+                  ...Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, v.key])),
+                  ...cur.pq,
+                },
+                pqAt: {
+                  ...Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, v.at])),
+                  ...cur.pqAt,
+                },
+                pqSeen: {
+                  ...Object.fromEntries(Object.keys(fresh).map(k => [k, Date.now()])),
+                  ...cur.pqSeen,
+                },
+              }
+            : {}),
+          ...(pqSaid ? { pqSaid } : {}),
+          // two keys said for one member: neither is pinned, and the person is told
+          ...(newConflict.length
+            ? { pqConflict: [...(cur.pqConflict ?? []), ...newConflict] }
+            : {}),
           members:
             !cur.g && next
               ? rosterOf(next, names, room.createdAt)

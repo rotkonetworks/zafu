@@ -106,6 +106,17 @@ export interface ZafuSignResponse {
   signature?: Hex;
   /** the site-scoped ZID ed25519 public key, hex. present when success. */
   publicKey?: Hex;
+  /**
+   * The same sign-in, post-quantum: the site's falconed key (ed25519 +
+   * Falcon-512, 929 bytes) and its signature (730 bytes) over
+   * `pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0, challenge)` under the
+   * falconed context {@link ZAFU_FALCONED_CONTEXT}. Present while the person
+   * has post-quantum contacts on and signs from a recovery phrase. A relying
+   * party pins `falconedKey` at first sign-in and from then on requires this
+   * signature under it: a quantum forger of the ed25519 key cannot sign in.
+   * The origin is bound, so it cannot be replayed to another site either.
+   */
+  pq?: { falconedKey: Hex; falconedSignature: Hex };
   error?: string;
   /** machine-readable cause when success is false; prefer it over `error`. Optional (additive). */
   code?: ZafuWireErrorCode;
@@ -148,6 +159,41 @@ export type ZafuZidPubkeyResponse =
        * `pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, ka)`. Present iff `ka` is.
        */
       ka_sig?: Hex;
+      /**
+       * the site's MIKE key (post-quantum key agreement, 96 bytes), hex, while
+       * the person has post-quantum contacts on. With both people's, the room
+       * zafu_connect opens adds MIKE to X25519.
+       */
+      mike?: Hex;
+      /**
+       * ed25519 signature (hex) by `pubkey` over
+       * `pqKeyAuthMessage(CONNECT_MIKE_SUITE, origin, 0, mike)`. Present iff `mike` is.
+       */
+      mike_sig?: Hex;
+      /**
+       * ed25519 signature (hex) by `pubkey` over
+       * `pqKeyAuthMessage(CONNECT_KA_MIKE_SUITE, origin, 0, ka ‖ mike)`: the MIKE key
+       * belongs with this `ka`. Present iff `mike` is.
+       */
+      ka_mike_sig?: Hex;
+      /**
+       * the site's falconed key (ed25519 + Falcon-512, 929 bytes), hex: the
+       * same key `zafu_sign`'s `pq` signs with. Present while the person has
+       * post-quantum contacts on.
+       */
+      falconed?: Hex;
+      /**
+       * falconed signature (context {@link ZAFU_FALCONED_CONTEXT}) over
+       * `pqKeyAuthMessage(SITE_KEYS_SUITE, origin, 0, siteKeysVouched(keys))`:
+       * the falconed key vouches for the site's others.
+       */
+      falconed_sig?: Hex;
+      /**
+       * ed25519 signature by `pubkey` over
+       * `pqKeyAuthMessage(SITE_FALCONED_SUITE, origin, 0, falconed)`: the site
+       * key vouches for the falconed key. Present iff `falconed` is.
+       */
+      falconed_bind?: Hex;
       /**
        * the rotation epoch `pq_pubkey` was derived at (P2 epoch
        * compartmentalization: a leaked epoch seed opens that epoch only. This
@@ -264,11 +310,65 @@ export type ZafuPickContactsResponse = { success: true; contacts: ZafuContact[] 
 /** the suite `ka_sig` is made under (zafu_zid_pubkey) */
 export const CONNECT_KA_SUITE = 'x25519-connect-v1';
 
-/** what an app knows about one of its people: their site keys, from their zafu_zid_pubkey */
+/** the falconed context every ZID signature is made under (zcli crates/falconed-wasm) */
+export const ZAFU_FALCONED_CONTEXT = 'zafu-zid-v1';
+/** the suite a `zafu_sign` falconed signature frames its challenge with */
+export const ZAFU_SIGN_PQ_SUITE = 'zafu-sign-v1';
+/** the suite `falconed_sig` binds a site's keys under (zafu_zid_pubkey) */
+export const SITE_KEYS_SUITE = 'zafu-site-keys-v1';
+/** the suite `falconed_bind` binds the falconed key to the site key under */
+export const SITE_FALCONED_SUITE = 'zafu-site-falconed-v1';
+
+/**
+ * The keys `falconed_sig` vouches for, framed so no bytes can move between
+ * fields: for each of pubkey, pq_pubkey, ka, mike that is present, in that
+ * order, `tag (1..4) ‖ u16 big-endian length ‖ key`. The suite and origin are
+ * framed around it by pqKeyAuthMessage.
+ */
+export const siteKeysVouched = (keys: {
+  pubkey: string;
+  pq_pubkey?: string;
+  ka?: string;
+  mike?: string;
+}): Uint8Array => {
+  const out: number[] = [];
+  [keys.pubkey, keys.pq_pubkey, keys.ka, keys.mike].forEach((hex, i) => {
+    if (hex === undefined) {
+      return;
+    }
+    if (!/^(?:[0-9a-fA-F]{2})*$/.test(hex)) {
+      throw new TypeError('site key is not hex');
+    }
+    const n = hex.length / 2;
+    out.push(i + 1, n >> 8, n & 0xff);
+    for (let j = 0; j < hex.length; j += 2) {
+      out.push(Number.parseInt(hex.slice(j, j + 2), 16));
+    }
+  });
+  return Uint8Array.from(out);
+};
+
+/** the suite `mike_sig` is made under (zafu_zid_pubkey) */
+export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';
+
+/**
+ * The suite `ka_mike_sig` is made under: it signs `ka ‖ mike`, so a MIKE key
+ * is only ever taken with the `ka` it came with. `ka_sig` itself covers `ka`
+ * alone, so a zafu that predates MIKE still reads it.
+ */
+export const CONNECT_KA_MIKE_SUITE = 'x25519+mike-r1-connect-v1';
+
+/**
+ * what an app knows about one of its people: their site keys, from their
+ * zafu_zid_pubkey. Pass `mike`, `mike_sig` and `ka_mike_sig` along whenever they came.
+ */
 export interface ZafuConnectPeer {
   pubkey: Hex;
   ka: Hex;
   ka_sig: Hex;
+  mike?: Hex;
+  mike_sig?: Hex;
+  ka_mike_sig?: Hex;
 }
 
 /**

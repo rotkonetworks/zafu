@@ -75,6 +75,21 @@ const { signature, publicKey } = await sign(wallet, challengeHex, 'Sign in to ex
 - `publicKey` is **site-scoped**: the same user gets a stable pubkey on _your_ origin (use it as their account id) and a _different_ one on every other site - so identities are not linkable across sites.
 - `signBytes(wallet, bytes, statement?)` is the same call if your challenge is raw bytes rather than hex.
 
+**Post-quantum sign-in.** When the person has post-quantum contacts on, the result also carries `pq`: their site's falconed key (ed25519 + Falcon-512) and its signature over your origin and the challenge. Keep `pq.falconedKey` with the account at the first sign-in, and from then on require it:
+
+```ts
+import { verifyPqSignIn } from '@zafu/zid';
+
+// falconedVerify: zafu's falconed wasm in a browser, or in Rust
+// falconed::VerifyingKey::verify_with_context(b"zafu-zid-v1", msg, sig)
+const ok = verifyPqSignIn(
+  { origin: 'https://example.com', challengeHex, pq, pinned: account.falconedKey },
+  falconedVerify,
+);
+```
+
+A pinned account then cannot be signed into by someone who forges only the ed25519 key, which is what a quantum computer would let them do. This signature does bind your origin, so it cannot be replayed to another site.
+
 > **Security (important):** the wallet signs **only the challenge bytes** - it does not bind your origin into the signature. So your server MUST issue a fresh random nonce that also commits to your origin/audience (SIWE-style), and never a static string. A signature over challenge `C` is valid at any site that presents the same `C`.
 
 ## 3. Post-quantum encryption
@@ -105,6 +120,15 @@ const plaintext = await decryptFrom(wallet, sealed); // Uint8Array
 ```ts
 await encryptFor(wallet, theirKeys, bytes, { requirePq: true }); // fail closed
 ```
+
+### Post-quantum identities (falconed)
+
+Pass zafu's falconed wasm (`{ FalconedKey, falconedVerify }`, after `await init()`) as `falconed` to `zid.connect`:
+
+- `encryptFor` / `sealFor` check a recipient's falconed key (`falconed`, bound to their other keys by `falconed_sig` and to their ed25519 key by `falconed_bind`) before sealing to their post-quantum key, and remember it per recipient. A later advertisement that drops it or swaps it is refused, as is a pinned recipient when no verifier was passed.
+- A guest gets a falconed key of its own: its advertised keys carry it, and `me.signPq(bytes)` signs post-quantum (check with `verifyPqSignIn`).
+
+In wallet mode the session key stays a plain ed25519 key generated for this connection; what makes it post-quantum is the delegation, which the wallet signs with falconed too (`me.delegationPq`).
 
 ## 4. Encrypted channels (session)
 
@@ -194,6 +218,17 @@ me.contactCard?.(); // hand this to a peer
 me.deriveRootSecret?.(peerCard); // pairwise secret from a card
 me.establishSecret?.(peerPubkey); // or: establish once for a stored contact
 const present = await me.discover?.(peers); // DiscoveredContact[]
+```
+
+Pass zafu's MIKE build (`mike_wasm`, after `await init()`) as `mike` and the
+card becomes `x25519+mike-r1-v1`: with a peer whose card is too, the root
+secret comes from X25519 and MIKE together (post-quantum); with a classical
+peer both sides stay on X25519. The SDK ships no wasm of its own.
+
+```ts
+import init, { mikePublicKey, mikeSharedSecret } from './mike_wasm.js';
+await init();
+const me = await zid.connect({ relayEndpoint, mike: { mikePublicKey, mikeSharedSecret } });
 ```
 
 `createHttpRelayTransport({ endpoint, fetch?, headers? })` is the HTTP relay

@@ -9,6 +9,7 @@
  * and `(gen, genesis id)` (or `(gen, j)` for a pair room) each time.
  */
 
+import type { RatchetState } from '@zafu/pq';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import type { LocalStorageState } from '@repo/storage-chrome/local';
@@ -131,6 +132,19 @@ export interface PeopleRoom {
     names?: Record<string, string>;
     /** a deal group's terms, founder side: what its shared wallet is for */
     deal?: Deal;
+    /**
+     * members' falconed keys, the first each announced (people/group-pq): from
+     * then on their records must be falconed-signed
+     */
+    pq?: Record<string, string>;
+    /** when (author seconds) each pinned key was said: their short signatures count only before */
+    pqAt?: Record<string, number>;
+    /** when (this device, ms) each pin was learned: grandfathering near the pin needs to have seen it first */
+    pqSeen?: Record<string, number>;
+    /** the room (by id) this device last said its own falconed key in, and when (ms) */
+    pqSaid?: { room: string; at: number };
+    /** members seen with two different falconed keys: pinned to neither */
+    pqConflict?: string[];
   };
   /**
    * a card's room (people/cards): where the answer to a card you showed lands,
@@ -178,10 +192,20 @@ export interface PeopleRoom {
     deal?: { code: string; group: string; at: number };
     /** the move to a post-quantum secret (people/pair-pq): the box, when a key or box last went, they moved too, the window it moved in */
     pq?: { box?: string; at?: number; ok?: boolean; from?: number };
+    /** their MIKE key, when the room was first keyed with X25519 and MIKE (people/pair-mike) */
+    mike?: string;
     /** read receipts in this chat, off by default (people/delivery) */
     receipts?: boolean;
     /** what they said they read: everything up to `upTo`, said at `at` (seconds) */
     seen?: { upTo: number; at: number };
+    /** the session ratchet (people/session): this device only, never backed up */
+    ratchet?: RatchetState;
+    /** this room seals its lines, for good: a plain line of theirs is not shown */
+    ratcheted?: boolean;
+    /** seconds: when it began to, so their plain lines from before still show */
+    ratchetedAt?: number;
+    /** seconds: when this device last started a session for lines it could not open */
+    helloAt?: number;
   };
 }
 
@@ -265,6 +289,8 @@ export interface ThreadItem {
   body: string;
   /** author clock, seconds */
   ts: number;
+  /** the author's record number in this room: orders their lines within a second */
+  seq?: number;
   epoch: number;
   /** 'note': a line zafu writes about the relationship (people/cards `Note`) */
   kind: 'msg' | 'action' | 'note';
@@ -278,6 +304,8 @@ export interface ThreadItem {
   next?: number;
   /** ms a line of yours last went to the relay, when it went again (people/delivery) */
   posted?: number;
+  /** a line of yours sealed by the session (people/session): the same bytes on every try */
+  wire?: string;
 }
 
 export interface Thread {
@@ -345,8 +373,11 @@ export const writeInvites = (all: StoredInvite[]) =>
 
 export const PEOPLE_STORAGE_KEYS = [ROOMS_KEY, THREADS_KEY] as const;
 
+const cmp = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
+
+/** by time; lines of one author in the same second in the order they wrote them */
 const order = (a: ThreadItem, b: ThreadItem) =>
-  a.ts - b.ts || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0);
+  a.ts - b.ts || cmp(a.author, b.author) || (a.seq ?? 0) - (b.seq ?? 0) || cmp(a.hash, b.hash);
 
 /** fold arrived records into a thread: dedupe by hash, oldest first, capped */
 export const mergeItems = (thread: Thread | undefined, items: ThreadItem[]): Thread => {
@@ -408,6 +439,9 @@ export const unreadOf = (t?: Thread): number =>
 
 // -- backup ----------------------------------------------------------------
 
+const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
+  r.pair?.ratchet ? { ...r, pair: { ...r.pair, ratchet: undefined } } : r;
+
 export interface PeopleBackup {
   rooms: PeopleRoom[];
   threads: Record<string, Thread>;
@@ -421,10 +455,11 @@ export const readPeopleBackup = async (): Promise<PeopleBackup | undefined> => {
   return {
     // a ceremony's round secrets stay on this device; its saved seat has its own backup.
     // A door lives an hour and holds a code: it is never backed up.
+    // A session's ratchet stays here too: an old copy restored would use a key again.
     rooms: rooms.flatMap(r =>
       r.kind === 'door'
         ? []
-        : [r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r],
+        : [withoutRatchet(r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r)],
     ),
     threads: Object.fromEntries(
       Object.entries(threads ?? {}).map(([id, t]) => [

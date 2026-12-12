@@ -26,7 +26,8 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { openXWing, sealXWing, XWING_LENGTHS } from '@zafu/pq';
 import { presenceEpoch } from '@zafu/zid';
 import { Cap, cardB64, fromB64url, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
-import { pairSecret, xidOf, type RelationshipKeys } from '../state/identity';
+import { xidOf, type RelationshipKeys } from '../state/identity';
+import { firstPairSecret } from './pair-mike';
 import type { RecordHandler } from './service';
 import type { PeopleRoom } from './vault';
 
@@ -75,7 +76,7 @@ const hybrid = (classical: string, s: Uint8Array, me: string, peer: string): str
   return out;
 };
 
-type Keys = Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'xwingSeed'>;
+type Keys = Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'xwingSeed' | 'mikeSeed'>;
 
 /** S, from your own seed when you sealed it, else out of their box; throws when it does not open */
 const secretOf = (keys: Keys, box: string, me: string, peer: string): Uint8Array =>
@@ -87,11 +88,11 @@ const secretOf = (keys: Keys, box: string, me: string, peer: string): Uint8Array
 export const pqSecret = (classical: string, keys: Keys, box: string, me: string, peer: string) =>
   hybrid(classical, secretOf(keys, box, me, peer), me, peer);
 
-/** the first room's secret, from their card */
-const classicalOf = (room: PeopleRoom, keys: Keys): string | undefined => {
+/** the first room's secret, from their card (and the MIKE key it was made with) */
+const classicalOf = async (room: PeopleRoom, keys: Keys): Promise<string | undefined> => {
   const theirs = readCardV2(fromB64url(room.pair?.v2?.latest ?? ''));
   return theirs
-    ? bytesToHex(pairSecret(keys.kaSeed, theirs.pairKa, keys.xid, xidOf(room.pair!.peer!)))
+    ? firstPairSecret(keys, theirs.pairKa, room.pair!.peer!, room.pair?.mike)
     : undefined;
 };
 
@@ -142,7 +143,7 @@ export const createPairPq = (deps: PairPqDeps): RecordHandler => {
       if (theirs.length) {
         return patch({ ok: true });
       }
-      const first = classicalOf(room, keys);
+      const first = await classicalOf(room, keys);
       if (t - at < RESEND_MS || !first) {
         return undefined;
       }

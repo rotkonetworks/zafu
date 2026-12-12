@@ -40,7 +40,9 @@ import type { ZafuSignRequest, ZafuSignResponse } from '@zafu/protocol';
 import { SIGN_REQUEST_TYPE } from './zafu-method-names';
 import { CAPS, walletKind } from '../../signing/wallet-kind';
 import { unlockedMnemonic } from './unlocked-mnemonic';
-import { hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { pqKeyAuthMessage } from '@zafu/pq';
+import { ZAFU_SIGN_PQ_SUITE } from '@zafu/protocol';
 
 // request/response shapes come from the shared @zafu/protocol contract, so any
 // drift from the wallet<->dapp wire (and from the @zafu/zid SDK that builds
@@ -157,7 +159,8 @@ const handleSignRequest = async (
       if (signed) {
         silentOrigins.add(sender.origin);
         await logShare(sender.origin, signed.publicKey);
-        return { success: true, ...signed };
+        const pq = await pqSignIn(sender.origin, req.challengeHex, signed.publicKey);
+        return { success: true, ...signed, ...(pq ? { pq } : {}) };
       }
       return { success: false, error: 'wallet locked', code: 'locked' };
     }
@@ -188,10 +191,16 @@ const handleSignRequest = async (
       await logShare(sender.origin, publicKey);
     }
 
+    // a phrase signed it: the same sign-in, post-quantum (zigner holds no falconed key)
+    const pq =
+      isAirgap || !publicKey
+        ? undefined
+        : await pqSignIn(sender.origin, req.challengeHex, publicKey);
     return {
       success: true,
       signature,
       publicKey,
+      ...(pq ? { pq } : {}),
     };
   } catch (e) {
     console.error('sign request failed:', e);
@@ -219,6 +228,46 @@ const signRemembered = async (
     await zidPreferenceFor(origin),
     await getZidIndex(),
   );
+};
+
+/**
+ * The sign-in signed by the site's falconed key too, once this site was
+ * given one (state/site-pq): over `pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0,
+ * challenge)`, so it names the site it is for (no replay elsewhere) and is
+ * never one of zafu's own signatures. Undefined when not given, locked, or
+ * when `publicKey` is not this site's key.
+ */
+export const pqSignIn = async (
+  origin: string,
+  challengeHex: string,
+  publicKey: string,
+): Promise<{ falconedKey: string; falconedSignature: string } | undefined> => {
+  const mnemonic = await unlockedMnemonic(origin);
+  const { siteGetsFalconed } = await import('../../state/site-pq');
+  if (!mnemonic || !(await siteGetsFalconed(origin))) {
+    return undefined;
+  }
+  const { siteFalconedSeed, zidSiteKeys } = await import('../../state/identity');
+  const { falconedPublicKey, falconedSign } = await import('../../state/falconed');
+  const site = await zidSiteKeys(origin);
+  const { seed, sitePublicKey } = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
+  try {
+    // only beside the key that signed: another identity (or an es256 sign-in) gets none
+    if (bytesToHex(sitePublicKey) !== publicKey.toLowerCase()) {
+      return undefined;
+    }
+    return {
+      falconedKey: bytesToHex(await falconedPublicKey(seed)),
+      falconedSignature: bytesToHex(
+        await falconedSign(
+          seed,
+          pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0, hexToBytes(challengeHex)),
+        ),
+      ),
+    };
+  } finally {
+    seed.fill(0);
+  }
 };
 
 /** log the shared zid (done in service worker so it persists even if popup closes) */

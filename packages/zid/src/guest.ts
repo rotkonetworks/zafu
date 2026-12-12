@@ -36,6 +36,13 @@ import {
   xwingKeypairFromSeed,
 } from '@zafu/pq';
 import { ZafuError } from './errors';
+import {
+  checkFalconedKeys,
+  falconedAdvertisement,
+  localFalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
+import { pqSignInMessage } from './pq-sign-in';
 import { createChannel } from './channel';
 import { openChannel } from './channel-select';
 import { establishContactSecret, getContactRefs, resolveHandle } from './contacts';
@@ -92,7 +99,29 @@ export interface GuestOptions {
   relayToken?: string;
   /** inject a seed - tests and deterministic identities only. */
   seed?: Uint8Array;
+  /**
+   * MIKE (post-quantum key agreement), already initialised - zafu's
+   * `mike_wasm` exports, after `await init()`. With it the contact card is
+   * `x25519+mike-r1-v1` and a peer whose card is too gets a root secret from
+   * X25519 and MIKE together; without it, or with a classical peer, both stay
+   * on X25519. The SDK ships no wasm of its own.
+   */
+  mike?: GuestMike;
+  /** zafu's falconed wasm exports: a falconed key of the guest's own, and recipients checked (pq-keys) */
+  falconed?: ZidFalconed;
 }
+
+/** the two synchronous MIKE calls a guest needs (RigorousMIKE level I) */
+export interface GuestMike {
+  /** 32-byte seed -> 96-byte public key */
+  mikePublicKey: (seed: Uint8Array) => Uint8Array;
+  /** throws on an invalid key */
+  mikeSharedSecret: (seed: Uint8Array, peerPublicKey: Uint8Array) => Uint8Array;
+}
+
+/** a contact card suite with a MIKE key after the X25519 one (32 + 96 bytes) */
+export const CONTACT_MIKE_SUITE = 'x25519+mike-r1-v1';
+const MIKE_BYTES = 96;
 
 /**
  * Resolve the seed for this identity: caller-injected > `localStorage` (opt-in)
@@ -305,12 +334,21 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
   const pq_pubkey = bytesToHex(xwing.publicKey);
   // static X25519 key-agreement key for contact discovery ('contact-ka-v1').
   const kaPriv = hmac(sha512, identity, enc.encode('contact-ka-v1')).slice(0, 32);
+  const kaPub = x25519.getPublicKey(kaPriv);
+  // and its post-quantum partner, only when the app gave a MIKE implementation
+  const mike = opts.mike;
+  const mikeSeed = mike && hmac(sha512, identity, enc.encode('contact-mike-v1')).slice(0, 32);
+  // a falconed key of its own, when the app gave falconed: the guest's site key, post-quantum
+  const falconed = opts.falconed;
+  const falconedSeed =
+    falconed && hmac(sha512, identity, enc.encode('falconed-site\0' + origin)).slice(0, 32);
+  const pins = localFalconedPins();
+  const mikePub = mike && mikeSeed && mike.mikePublicKey(mikeSeed);
   identity.fill(0);
 
-  const card: ContactCardKey = {
-    suite: 'x25519-v1',
-    publicKey: bytesToHex(x25519.getPublicKey(kaPriv)),
-  };
+  const card: ContactCardKey = mikePub
+    ? { suite: CONTACT_MIKE_SUITE, publicKey: bytesToHex(new Uint8Array([...kaPub, ...mikePub])) }
+    : { suite: 'x25519-v1', publicKey: bytesToHex(kaPub) };
 
   // the hybrid Noise handshake needs the ed25519 seed as its X25519 static key.
   const session: NoiseSessionKey = {
@@ -329,15 +367,43 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     ),
     pq_epoch: 0,
     origin,
+    ...(falconed && falconedSeed
+      ? falconedAdvertisement(falconed, falconedSeed, edSeed, { pubkey, pq_pubkey, origin })
+      : {}),
   });
 
   const deriveRootSecret = (peer: ContactCardKey): Uint8Array => {
-    if (peer.suite !== 'x25519-v1') {
+    const theirs = hexToBytes(peer.publicKey);
+    const hybrid = peer.suite === CONTACT_MIKE_SUITE;
+    if (
+      (peer.suite !== 'x25519-v1' && !hybrid) ||
+      theirs.length !== (hybrid ? 32 + MIKE_BYTES : 32)
+    ) {
       throw new ZafuError('invalid_request', `unsupported contact suite: ${peer.suite}`);
     }
     // DEFECT D: refuse a non-contributory (low-order) peer key, exactly as the
     // sealed-box path does - a raw getSharedSecret would accept a degenerate key.
-    return checkedDh(kaPriv, hexToBytes(peer.publicKey));
+    const dh = checkedDh(kaPriv, theirs.slice(0, 32));
+    // MIKE only when BOTH cards carry it: each side sees the same two cards,
+    // so a hybrid card meeting a classical one stays X25519 on both sides
+    if (!hybrid || !mike || !mikeSeed || !mikePub) {
+      return dh;
+    }
+    const shared = mike.mikeSharedSecret(mikeSeed, theirs.slice(32));
+    const mine = new Uint8Array([...kaPub, ...mikePub]);
+    const [lo, hi] = bytesToHex(mine) < bytesToHex(theirs) ? [mine, theirs] : [theirs, mine];
+    const ikm = new Uint8Array([...dh, ...shared]);
+    const root = hkdf(
+      sha256,
+      ikm,
+      enc.encode('zid-contact-v1+mike-r1'),
+      new Uint8Array([...lo, ...hi]),
+      32,
+    );
+    dh.fill(0);
+    shared.fill(0);
+    ikm.fill(0);
+    return root;
   };
 
   const sealFor = async (
@@ -345,6 +411,8 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     bytes: Uint8Array,
   ): Promise<SealedBox> => {
     const r: AdvertisedKeys = typeof recipient === 'string' ? { pubkey: recipient } : recipient;
+    // their falconed key, when they have one, and never dropped once seen (pq-keys)
+    checkFalconedKeys(r, falconed, pins);
     if (r.pq_pubkey) {
       // Same invariant as encryptFor (P1): an advertised PQ prekey MUST be
       // authenticated by the recipient's ed25519 key, or it could have been
@@ -397,6 +465,26 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     network: 'none',
     name,
     sign: async (data: Uint8Array) => bytesToHex(ed25519.sign(data, edSeed)),
+    ...(falconed && falconedSeed
+      ? {
+          signPq: async (data: Uint8Array) => {
+            const k = new falconed.FalconedKey(falconedSeed);
+            try {
+              return {
+                falconedKey: bytesToHex(k.publicKey()),
+                falconedSignature: bytesToHex(
+                  k.sign(
+                    pqSignInMessage(origin, bytesToHex(data)),
+                    crypto.getRandomValues(new Uint8Array(48)),
+                  ),
+                ),
+              };
+            } finally {
+              k.free();
+            }
+          },
+        }
+      : {}),
     verify: async (data: Uint8Array, sig: string, pubkeyHex: string) => {
       try {
         return ed25519.verify(hexToBytes(sig), data, hexToBytes(pubkeyHex));

@@ -14,7 +14,15 @@ import { bytesToHex } from '@noble/hashes/utils';
 import type { ZafuConnectPeer } from '@zafu/protocol';
 import { useStore } from '../state';
 import { selectEffectiveKeyInfo, selectGetMnemonic } from '../state/keyring';
-import { connectSecret, deriveZidKaForSite, resolveZid, zidSiteKeys } from '../state/identity';
+import {
+  connectSecret,
+  deriveZidKaForSite,
+  deriveZidMikeSeedForSite,
+  resolveZid,
+  zidSiteKeys,
+  type MikeHalf,
+} from '../state/identity';
+import { mikeKey, mikeShared, pqContactsOn } from '../state/mike';
 import {
   defaultPeopleRelay,
   PEOPLE_RELAY_KEY,
@@ -22,6 +30,7 @@ import {
 } from '../config/people-relay';
 import { peopleAsk, peopleCall } from './client';
 import { readB64Card } from './cards';
+import { withPairMike } from '@repo/wallet/networks/zcash/card-v2';
 import { connectRole, connectRoom, connectRoomId } from './connect';
 import { addressesOf, givenOf, useMyCards } from './my-card';
 import type { PeopleRoom } from './vault';
@@ -40,8 +49,24 @@ export const useStartConnect = () => {
     const site = await zidSiteKeys(origin);
     const mine = resolveZid(mnemonic, origin, site.pref, site.zidIndex).publicKey;
     const ka = deriveZidKaForSite(mnemonic, site.identityName, site.scope);
-    const secret = bytesToHex(connectSecret(ka.seed, peer.ka, mine, peer.pubkey, origin));
+    // both sides add MIKE when both gave the app a MIKE key, which each gives
+    // only while post-quantum contacts are on
+    let mike: MikeHalf | undefined;
+    if (peer.mike && (await pqContactsOn())) {
+      const seed = deriveZidMikeSeedForSite(mnemonic, site.identityName, site.scope);
+      try {
+        mike = {
+          shared: await mikeShared(seed, peer.mike),
+          mine: await mikeKey(seed),
+          theirs: peer.mike,
+        };
+      } finally {
+        seed.fill(0);
+      }
+    }
+    const secret = bytesToHex(connectSecret(ka.seed, peer.ka, mine, peer.pubkey, origin, mike));
     ka.seed.fill(0);
+    mike?.shared.fill(0);
     const relay = defaultPeopleRelay(
       (await chrome.storage.local.get(PEOPLE_RELAY_KEY))[PEOPLE_RELAY_KEY] as
         | PeopleRelaySetting
@@ -118,6 +143,7 @@ export const useConnectSteps = (rooms: PeopleRoom[]) => {
           name: theirs.name || r.name || 'someone',
           zid: theirs.key,
           pairKa: theirs.pairKa,
+          ...withPairMike(answer.card, theirs),
           rel,
           addresses: addressesOf(theirs),
           cardV2: c.card,

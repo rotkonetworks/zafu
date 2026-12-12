@@ -11,6 +11,7 @@
 import { createHttpRelayTransport } from '@zafu/zid';
 import { relayLimitsFor } from '@zafu/zirc/room';
 import { identityOf } from './keys';
+import { roomPqOf } from './room-pq';
 import { useStore } from '../state';
 import {
   deriveRelationshipKeys,
@@ -30,6 +31,8 @@ import { createCards } from './cards';
 import { foldFrost, frostOps } from './frost-room';
 import { onDealAsk } from './deal';
 import { createPairPq } from './pair-pq';
+import { createSessions } from './session';
+import { experimentOnNow } from '../hooks/experiments';
 import { deliveryOps, onSeen } from './delivery';
 import { createLeaderless } from './lx';
 import { compileEgress, describeEgress, type EgressInputs } from '../net/egress-policy';
@@ -175,7 +178,10 @@ export const peopleDeps: PeopleDeps = {
   readThreads,
   writeThreads,
   walletId: async () => useStore.getState().keyRing.selectedKeyInfo?.id,
-  identity: async room => identityOf(await keysFor(room)),
+  identity: async room => {
+    const keys = await keysFor(room);
+    return identityOf(keys, roomPqOf(room, keys));
+  },
   gate: async relay => peopleGate(await readEgressInputs(), relay),
   transport: (relay, size, signal) =>
     createHttpRelayTransport({
@@ -185,6 +191,7 @@ export const peopleDeps: PeopleDeps = {
     }),
   status: s => chrome.storage.session.set({ [PEOPLE_STATUS_KEY]: s }),
   online: () => navigator.onLine,
+  lines: createSessions({ relKeys, on: () => experimentOnNow('pqSessions') }),
 };
 
 export type PeopleOp = (
@@ -291,6 +298,8 @@ export const startPeopleRelay = (
           k.seed.fill(0);
           k.xwingSeed.fill(0);
           (k as Partial<RelationshipKeys>).kaSeed?.fill(0);
+          (k as Partial<RelationshipKeys>).mikeSeed?.fill(0);
+          (k as Partial<RelationshipKeys>).falconedSeed?.fill(0);
         });
         keys.clear();
         void chrome.storage.session.remove(SESSION_FLAG);

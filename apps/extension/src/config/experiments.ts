@@ -20,7 +20,25 @@ export const EXPERIMENTS = {
   stake: { label: 'stake', note: 'penumbra' },
   trade: { label: 'trade', note: 'penumbra.fi' },
   hyperliquid: { label: 'hyperliquid', note: 'usdc ramp', build: IS_BETA_BUILD },
-} as const satisfies Record<string, { label: string; note: string; build?: boolean }>;
+  pqContacts: {
+    label: 'post-quantum contacts',
+    note: 'new cards carry a mike key · new and unaudited',
+    build: IS_BETA_BUILD,
+    // what it sets can't be taken back quietly: turned off later, its contacts
+    // drop out of discovery. So only a person's own choice turns it on.
+    off: true,
+  },
+  pqSessions: {
+    label: 'forward-secret chats',
+    note: 'one device for now · new and unaudited',
+    build: IS_BETA_BUILD,
+    // once a chat seals, it always seals, and the ratchet is never in a backup
+    off: true,
+  },
+} as const satisfies Record<
+  string,
+  { label: string; note: string; build?: boolean; off?: boolean }
+>;
 
 export type Experiment = keyof typeof EXPERIMENTS;
 
@@ -35,6 +53,11 @@ export interface ExperimentInputs {
   betaFeatures?: boolean;
 }
 
-/** the person's choice for this one, else their old single switch, else the build's */
+/**
+ * The person's choice for this one, else their old single switch, else the
+ * build's; an experiment marked `off` waits for its own choice.
+ */
 export const experimentIn = (stored: ExperimentInputs, id: Experiment): boolean =>
-  EXPERIMENT_IDS.includes(id) && (stored.experiments?.[id] ?? stored.betaFeatures ?? IS_BETA_BUILD);
+  EXPERIMENT_IDS.includes(id) &&
+  (stored.experiments?.[id] ??
+    ((EXPERIMENTS[id] as { off?: boolean }).off ? false : (stored.betaFeatures ?? IS_BETA_BUILD)));

@@ -1,6 +1,8 @@
 import type { InteractionStatus } from '@zafu/interactions';
 import type { RelayTransport } from './contact-relay';
 import type { DiscoveredContact, DiscoveryPeer } from './presence-service';
+import type { GuestMike } from './guest';
+import type { ZidFalconed } from './pq-keys';
 
 /**
  * A peer's advertised ZID keys - structurally the same shape `zidPubkey()` reads
@@ -24,6 +26,14 @@ export interface AdvertisedKeys {
   pq_epoch?: number;
   /** the origin pq_pubkey was signed for; needed to verify pq_sig. */
   origin?: string;
+  /** the site's X25519 key-agreement key (hex), as zafu_zid_pubkey gives it. */
+  ka?: string;
+  /** the site's MIKE key (hex), when advertised. */
+  mike?: string;
+  /** the site's falconed key (hex): checked with `falconed_sig` and `falconed_bind` (see pq-keys). */
+  falconed?: string;
+  falconed_sig?: string;
+  falconed_bind?: string;
 }
 
 /**
@@ -84,6 +94,11 @@ export interface ZidIdentity {
   name: string;
   /** sign arbitrary bytes with session key. returns hex signature */
   sign: (data: Uint8Array) => Promise<string>;
+  /**
+   * The same signature post-quantum (a guest given `falconed`): over
+   * `pqSignInMessage(origin, data)`, checkable with `verifyPqSignIn`.
+   */
+  signPq?: (data: Uint8Array) => Promise<{ falconedKey: string; falconedSignature: string }>;
   /** verify a signature. returns true if valid */
   verify: (data: Uint8Array, sig: string, pubkey: string) => Promise<boolean>;
   /**
@@ -141,6 +156,12 @@ export interface ZidIdentity {
   walletPubkey?: string;
   /** delegation signature proving wallet authorized this session */
   delegation?: string;
+  /**
+   * The same delegation signed post-quantum, when the person has it on: the
+   * site's falconed key and signature (see `pqSignInMessage` for the bytes).
+   * A relying party that pins `falconedKey` at first sign-in can require it.
+   */
+  delegationPq?: { falconedKey: string; falconedSignature: string };
   /** disconnect and clear session */
   disconnect: () => void;
 }
@@ -325,4 +346,17 @@ export interface ZidOptions {
   relayEndpoint?: string;
   /** Bearer token for a gated relay endpoint (e.g. a friend's bouncer). */
   relayToken?: string;
+  /**
+   * Ephemeral mode: MIKE, already initialised, so the guest's contact card adds
+   * a post-quantum key (see `GuestMike`). Ignored in zafu mode, where the
+   * wallet decides.
+   */
+  mike?: GuestMike;
+  /**
+   * zafu's falconed wasm (`{ FalconedKey, falconedVerify }`, after `await
+   * init()`): recipients' falconed keys are checked and pinned before sealing
+   * to them, and a guest signs with one of its own. Without it nothing is
+   * checked beyond ed25519, but a recipient pinned earlier is refused.
+   */
+  falconed?: ZidFalconed;
 }

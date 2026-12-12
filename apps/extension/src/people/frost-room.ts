@@ -150,6 +150,8 @@ export interface FrostMsg {
   from: string;
   /** author clock, seconds */
   at: number;
+  /** this device's clock when it first kept the message, ms (people/group-pq grandfathering) */
+  seen?: number;
   mid: string;
   body: FrostBody;
 }
@@ -207,7 +209,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const HEX = /^(?:[0-9a-f]{2})+$/;
 const KEY = /^[0-9a-f]{64}$/;
-const SIG = /^[0-9a-f]{128}$/;
+// ed25519, or ed25519 and falconed once the member is pinned (people/group-pq)
+const SIG = /^(?:[0-9a-f]{128}|[0-9a-f]{1588})$/;
 /** raw bytes per record: base64 of this plus framing stays under a group room's body */
 const CHUNK = 2600;
 /** key setups a room keeps the round records of */
@@ -585,10 +588,11 @@ export const foldFrost = async (
       const json = dec.decode(await pipe(all, new DecompressionStream('deflate-raw')));
       const body = readBody(JSON.parse(json));
       const mid = key.split(':')[1]!;
+      const seen = Date.now();
       if (body?.t === 'all') {
-        added.push(...body.items.map(b => ({ from: p.from, at: p.at, mid, body: b })));
+        added.push(...body.items.map(b => ({ from: p.from, at: p.at, seen, mid, body: b })));
       } else if (body) {
-        added.push({ from: p.from, at: p.at, mid, body });
+        added.push({ from: p.from, at: p.at, seen, mid, body });
       }
     } catch {
       // a message that does not open is dropped, never half-read
@@ -610,7 +614,7 @@ export const foldFrost = async (
 /** a message this device said, kept at once rather than when the relay hands it back */
 export const keepSaid = (r: PeopleRoom, m: FrostMsg): PeopleRoom => ({
   ...r,
-  frost: { ...r.frost, msgs: pruneMsgs([...(r.frost?.msgs ?? []), m]) },
+  frost: { ...r.frost, msgs: pruneMsgs([...(r.frost?.msgs ?? []), { seen: Date.now(), ...m }]) },
 });
 
 /** what keeps one copy of a message: an object is itself; a round record is its author's word */

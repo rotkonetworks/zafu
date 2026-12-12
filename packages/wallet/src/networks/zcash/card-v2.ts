@@ -22,7 +22,8 @@
  *   name     u8 len + UTF-8, at most 32 bytes; 0 = no name (the default)
  *   created  u32be unix minutes
  *   ext      u8 count, then each: tag u8, len u16be, value - fields a later
- *            zafu adds (skipped by this one, but signed)
+ *            zafu adds (skipped by this one, but signed). Tag 1: a 96-byte
+ *            MIKE key ({@link CardExt})
  *   sig      64   ed25519 over utf8("zafu-card-v2") || every byte above
  *
  * The card delimits itself, so a memo's zero padding after it is ignored
@@ -62,7 +63,67 @@ export const Cap = {
   sealed: 32,
   /** moves the pair room to a post-quantum secret (people/pair-pq) */
   pq: 64,
+  /** seals pair-room lines with the session ratchet (people/session) */
+  session: 128,
 } as const;
+
+/** tags of the signed extension fields ({@link CardV2.ext}) */
+export const CardExt = {
+  /** MIKE post-quantum key-agreement key, RigorousMIKE level I (people discovery) */
+  mike: 1,
+  /** falconed public key (ed25519 + Falcon-512): signs the card beside the inception key */
+  falconedKey: 2,
+  /** falconed signature over the card up to here (always the last field) */
+  falconedSig: 3,
+} as const;
+
+export const MIKE_KEY_BYTES = 96;
+export const FALCONED_KEY_BYTES = 929;
+export const FALCONED_SIG_BYTES = 730;
+const CARD_PQ_DOMAIN = 'zafu-card-v2-falconed';
+
+/** a synchronous falconed verifier (the loaded wasm's falconedVerify) */
+export type CardPqVerify = (key: Uint8Array, msg: Uint8Array, sig: Uint8Array) => boolean;
+let pqVerify: CardPqVerify | undefined;
+
+/**
+ * Set once falconed has loaded (post-quantum contacts on): from then on a
+ * card with a falconed key reads only when its falconed signature holds too.
+ * Without a verifier a card reads as an older zafu reads it, on its
+ * inception key alone, so a zafu with this off still hears people with it on.
+ */
+export const setCardPqVerifier = (v: CardPqVerify | undefined): void => {
+  pqVerify = v;
+};
+
+/** the card's falconed public key, hex, when it carries a well-formed one */
+export const falconedKeyOf = (c: CardV2): string | undefined => {
+  const e = c.ext?.find(x => x.tag === CardExt.falconedKey);
+  return e?.value.length === FALCONED_KEY_BYTES ? bytesToHex(e.value) : undefined;
+};
+
+/** the card's MIKE key, hex, when it carries a well-formed one */
+export const mikeKeyOf = (c: CardV2): string | undefined => {
+  const e = c.ext?.find(x => x.tag === CardExt.mike);
+  return e?.value.length === MIKE_KEY_BYTES ? bytesToHex(e.value) : undefined;
+};
+
+/**
+ * Their MIKE key when both cards carry one, else nothing. Both people hold
+ * the same two cards, so both reach the same answer and derive the same
+ * secret: a card with a key meeting one without stays X25519.
+ */
+export const pairMikeOf = (mine: CardV2, theirs: CardV2): string | undefined =>
+  mikeKeyOf(mine) ? mikeKeyOf(theirs) : undefined;
+
+/**
+ * For a new contact: their MIKE key when the two cards that made your pair room
+ * both carried one. The room is keyed once, so this is kept, never re-derived.
+ */
+export const withPairMike = (mine: CardV2, theirs: CardV2): { pairMike?: string } => {
+  const pairMike = pairMikeOf(mine, theirs);
+  return pairMike ? { pairMike } : {};
+};
 
 export interface CardV2 {
   kind: CardKind;
@@ -192,6 +253,34 @@ export const signCardV2 = (card: CardV2, seed: Uint8Array): Uint8Array => {
   return new Uint8Array([...b, ...ed25519.sign(preimage(b), seed)]);
 };
 
+/**
+ * The card signed by both keys: the falconed key rides as field 2, the
+ * falconed signature over everything before it as field 3 (last), and the
+ * inception key signs the whole as always.
+ */
+export const signCardV2Pq = async (
+  card: CardV2,
+  seed: Uint8Array,
+  falconedKey: Uint8Array,
+  falconedSign: (msg: Uint8Array) => Promise<Uint8Array>,
+): Promise<Uint8Array> => {
+  if (falconedKey.length !== FALCONED_KEY_BYTES) {
+    throw new Error('a falconed key is 929 bytes');
+  }
+  const others = (card.ext ?? []).filter(
+    e => e.tag !== CardExt.falconedKey && e.tag !== CardExt.falconedSig,
+  );
+  const base: CardV2 = {
+    ...card,
+    ext: [...others, { tag: CardExt.falconedKey, value: falconedKey }],
+  };
+  const sig = await falconedSign(new Uint8Array([...enc.encode(CARD_PQ_DOMAIN), ...body(base)]));
+  return signCardV2(
+    { ...base, ext: [...base.ext!, { tag: CardExt.falconedSig, value: sig }] },
+    seed,
+  );
+};
+
 /** the relay a card names, or null when it names plain http off this computer */
 const relayOf = (host: string): string | null => {
   if (!host) {
@@ -204,13 +293,71 @@ const relayOf = (host: string): string | null => {
 /** a signed v2 card, or null when it does not parse or its signature does not hold */
 export const readCardV2 = (bytes: Uint8Array): CardV2 | null => parse(bytes)?.card ?? null;
 
+/**
+ * A card read back from this device's own storage: its inception signature
+ * and shape are checked, its falconed signature is not (it was when the card
+ * was accepted). What a pin is derived from must not vanish while falconed is
+ * still loading, or for good if loading fails.
+ */
+export const readStoredCardV2 = (bytes: Uint8Array): CardV2 | null =>
+  parse(bytes, true)?.card ?? null;
+
+/**
+ * The verifier while post-quantum contacts are on but falconed has not
+ * loaded: no card carrying a falconed key reads, rather than reading on its
+ * inception key alone.
+ */
+export const CARD_PQ_CLOSED: CardPqVerify = () => false;
+
 /** the card's own bytes, without a memo's padding; null unless it reads and verifies */
 export const exactCardV2 = (bytes: Uint8Array): Uint8Array | null => {
   const p = parse(bytes);
   return p ? bytes.slice(0, p.end) : null;
 };
 
-const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
+/**
+ * The falconed part of a card: absent, or exactly a 929-byte key and, last, a
+ * 730-byte signature over the card without that last field. The shape is
+ * always checked; the signature whenever a verifier is set.
+ */
+const pqHolds = (
+  signed: Uint8Array,
+  countAt: number,
+  ext: { tag: number; value: Uint8Array }[],
+  stored = false,
+): boolean => {
+  const keys = ext.filter(e => e.tag === CardExt.falconedKey);
+  const sigs = ext.filter(e => e.tag === CardExt.falconedSig);
+  if (!keys.length && !sigs.length) {
+    return true;
+  }
+  const last = ext.at(-1);
+  if (
+    keys.length !== 1 ||
+    sigs.length !== 1 ||
+    last?.tag !== CardExt.falconedSig ||
+    keys[0]!.value.length !== FALCONED_KEY_BYTES ||
+    last.value.length !== FALCONED_SIG_BYTES
+  ) {
+    return false;
+  }
+  if (!pqVerify || stored) {
+    return true;
+  }
+  // the card as it was before field 3: one field fewer, without its bytes
+  const inner = new Uint8Array([
+    ...signed.subarray(0, countAt),
+    ext.length - 1,
+    ...signed.subarray(countAt + 1, signed.length - (3 + FALCONED_SIG_BYTES)),
+  ]);
+  return pqVerify(
+    keys[0]!.value,
+    new Uint8Array([...enc.encode(CARD_PQ_DOMAIN), ...inner]),
+    last.value,
+  );
+};
+
+const parse = (bytes: Uint8Array, stored = false): { card: CardV2; end: number } | null => {
   try {
     if (bytes[0] !== CARD_V2) {
       return null;
@@ -242,6 +389,7 @@ const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
     const caps = u16();
     const name = dec.decode(take(u8()));
     const created = ((u16() << 16) >>> 0) + u16();
+    const countAt = at;
     const ext = Array.from({ length: u8() }, () => {
       const tag = u8();
       return { tag, value: take(u16()).slice() };
@@ -250,6 +398,9 @@ const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
     const sig = take(SIG);
     const relay = relayOf(host);
     if (!relay || b.subarray(at).some(x => x !== 0) || !verifies(sig, preimage(signed), key)) {
+      return null;
+    }
+    if (!pqHolds(signed, countAt, ext, stored)) {
       return null;
     }
     const card: CardV2 = {
@@ -309,3 +460,76 @@ export const fromB64url = (s: string): Uint8Array =>
   Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 export { b64url as cardB64 };
+
+/**
+ * A card reference: what finds a card in its own room (inception key, pair
+ * key, the minute it was made) and the card's SHA-256,
+ * which the card found there must match - so a relay, or anyone who could
+ * forge the inception key, can withhold the card but never swap it. ~134
+ * characters behind `r.`, where a falconed-signed card is ~2.6 K: what a
+ * QR carries. Only for cards on the default relay, which the reference
+ * leaves out.
+ */
+export interface CardRef {
+  key: string;
+  pairKa: string;
+  created: number;
+  hash: string;
+}
+
+export const CARD_REF_PREFIX = 'r.';
+// the whole SHA-256: 128 bits would leave ~2^64 second preimages to a quantum attacker
+const REF_BYTES = 32 + 32 + 4 + 32;
+
+const cardHash = (bytes: Uint8Array): Uint8Array => sha256(bytes);
+
+/** the reference for a signed card, or null when it is not on the default relay */
+export const cardRefOf = (bytes: Uint8Array): string | null => {
+  const exact = exactCardV2(bytes);
+  const card = exact && readCardV2(exact);
+  if (!exact || !card || card.relay !== CARD_DEFAULT_RELAY) {
+    return null;
+  }
+  const out = new Uint8Array(REF_BYTES);
+  out.set(hexToBytes(card.key), 0);
+  out.set(hexToBytes(card.pairKa), 32);
+  new DataView(out.buffer).setUint32(64, card.created, false);
+  out.set(cardHash(exact), 68);
+  return CARD_REF_PREFIX + b64url(out);
+};
+
+/** a reference read back, or null */
+export const readCardRef = (s: string): CardRef | null => {
+  if (!s.startsWith(CARD_REF_PREFIX)) {
+    return null;
+  }
+  try {
+    const b = fromB64url(s.slice(CARD_REF_PREFIX.length));
+    if (b.length !== REF_BYTES) {
+      return null;
+    }
+    return {
+      key: bytesToHex(b.subarray(0, 32)),
+      pairKa: bytesToHex(b.subarray(32, 64)),
+      created: new DataView(b.buffer, b.byteOffset).getUint32(64, false),
+      hash: bytesToHex(b.subarray(68)),
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** the card is the one the reference names: it reads, and its bytes hash to the reference */
+export const cardMatchesRef = (bytes: Uint8Array, ref: CardRef): boolean => {
+  const exact = exactCardV2(bytes);
+  const card = exact && readCardV2(exact);
+  return (
+    !!exact &&
+    !!card &&
+    card.kind === 'card' &&
+    card.key === ref.key &&
+    card.pairKa === ref.pairKa &&
+    card.created === ref.created &&
+    bytesToHex(cardHash(exact)) === ref.hash
+  );
+};

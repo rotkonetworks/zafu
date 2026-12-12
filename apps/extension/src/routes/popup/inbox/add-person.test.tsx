@@ -127,7 +127,10 @@ describe('add a person', () => {
     );
     expect(setParams).toHaveBeenCalledWith({ room: 'c:room' }, { replace: true });
     await render();
-    expect(container.querySelector('[data-qr]')?.getAttribute('data-qr')).toContain(mine.b64);
+    // the QR carries the short reference; the card itself waits in its room
+    const qr = container.querySelector('[data-qr]')?.getAttribute('data-qr') ?? '';
+    expect(qr).toContain('#r.');
+    expect(qr).not.toContain(mine.b64);
   });
 
   it('with the relay declined, the link is never copied, and allow tries the same card again', async () => {

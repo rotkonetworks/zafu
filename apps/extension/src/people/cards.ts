@@ -34,14 +34,23 @@ import {
   Cap,
   answersOf,
   cardB64,
+  CARD_DEFAULT_RELAY,
+  CardExt,
+  cardMatchesRef,
+  cardRefOf,
+  falconedKeyOf,
+  readCardRef,
+  readStoredCardV2,
   fromB64url,
+  pairMikeOf,
   readCardV2,
-  signCardV2,
   type CardV2,
 } from '@repo/wallet/networks/zcash/card-v2';
 import { wordlists } from 'bip39';
 import { openAnswer, sealAnswer, SEALED_BODY } from './card-answer';
-import { pairSecret, xidOf, type RelationshipKeys } from '../state/identity';
+import type { RelationshipKeys } from '../state/identity';
+import { firstPairSecret } from './pair-mike';
+import { signCard } from './sign-card';
 import { ephemeralIdentity } from './keys';
 import { PAIR_SCOPE } from './pairs';
 import { pairId } from './protocol';
@@ -91,6 +100,24 @@ export const readB64Card = (b64: string | undefined): CardV2 | null => {
   }
 };
 
+/** a card this device stored after accepting it (card-v2 `readStoredCardV2`) */
+export const readStoredB64Card = (b64: string | undefined): CardV2 | null => {
+  try {
+    return b64 ? readStoredCardV2(fromB64url(b64)) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A close counts for a card only when it is signed the way the card is:
+ * once a card carries a falconed key, an ed25519-only close is no close of theirs.
+ */
+const closes = (card: CardV2 | null, close: CardV2): boolean => {
+  const pin = card && falconedKeyOf(card);
+  return !pin || falconedKeyOf(close) === pin;
+};
+
 /** a card in a record body, when it is signed by the key that posted it */
 const signedBy = (b64: string, author: string): { card: CardV2; b64: string } | undefined => {
   const card = readB64Card(b64);
@@ -123,9 +150,9 @@ const KEPT = ['zcash', 'penumbra', 'relay', 'caps'] as const;
 /** fields that change who or where they are: asked about first */
 const ASKED = ['name', 'testnet'] as const;
 
-/** a field as a person reads it: `Cap.sealed` and `Cap.pq` are about rooms, not about them */
+/** a field as a person reads it: `Cap.sealed`, `Cap.pq` and `Cap.session` are about rooms, not about them */
 const field = (c: CardV2, k: (typeof KEPT)[number] | (typeof ASKED)[number] | 'pairKa') =>
-  k === 'caps' ? c.caps & ~(Cap.sealed | Cap.pq) : (c[k] ?? '');
+  k === 'caps' ? c.caps & ~(Cap.sealed | Cap.pq | Cap.session) : (c[k] ?? '');
 
 /** which fields an update changed, as a person reads them */
 export const changed = (from: CardV2, to: CardV2) =>
@@ -134,8 +161,10 @@ export const changed = (from: CardV2, to: CardV2) =>
 /** what an update does: kept as it is, asked about first, or refused */
 export const updateKind = (from: CardV2, to: CardV2): 'kept' | 'asked' | 'refused' => {
   const c = changed(from, to);
-  // the pair key makes this room's secret: a card for this relationship never changes it
-  return c.includes('pairKa')
+  // the pair key makes this room's secret: a card for this relationship never changes it;
+  // and once their cards are signed by falconed, one without it, or with another, is no card of theirs
+  const pqKey = falconedKeyOf(from);
+  return c.includes('pairKa') || (pqKey && falconedKeyOf(to) !== pqKey)
     ? 'refused'
     : c.some(k => (ASKED as readonly string[]).includes(k))
       ? 'asked'
@@ -163,32 +192,41 @@ const cardRoom = (
   card: c,
 });
 
-/** the pair room two v2 cards make */
-export const pairRoomFromCards = (
+/** the pair room two v2 cards make; with a MIKE key on both, keyed with MIKE too (./pair-mike) */
+export const pairRoomFromCards = async (
   walletId: string,
   contactId: string,
-  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid'>,
+  keys: Pick<RelationshipKeys, 'kaSeed' | 'xid' | 'mikeSeed'>,
   signer: { gen: number; j: number },
+  mine: CardV2,
   theirs: { b64: string; card: CardV2 },
   relay: string,
   at: number,
   extra: NonNullable<PeopleRoom['pair']>['v2'] = {},
-): PeopleRoom => ({
-  id: pairId(contactId),
-  walletId,
-  kind: 'pair',
-  name: '',
-  appScope: PAIR_SCOPE,
-  secret: bytesToHex(pairSecret(keys.kaSeed, theirs.card.pairKa, keys.xid, xidOf(theirs.card.key))),
-  size: GROUP_ROOM_PLAINTEXT_BYTES,
-  relay,
-  signer,
-  joined: true,
-  createdAt: at,
-  // nothing in it is older than their card: read from there, not 48 h of empty windows
-  since: presenceEpoch(theirs.card.created * 60),
-  pair: { personId: contactId, peer: theirs.card.key, v2: { latest: theirs.b64, ...extra } },
-});
+): Promise<PeopleRoom> => {
+  const mike = pairMikeOf(mine, theirs.card);
+  return {
+    id: pairId(contactId),
+    walletId,
+    kind: 'pair',
+    name: '',
+    appScope: PAIR_SCOPE,
+    secret: await firstPairSecret(keys, theirs.card.pairKa, theirs.card.key, mike),
+    size: GROUP_ROOM_PLAINTEXT_BYTES,
+    relay,
+    signer,
+    joined: true,
+    createdAt: at,
+    // nothing in it is older than their card: read from there, not 48 h of empty windows
+    since: presenceEpoch(theirs.card.created * 60),
+    pair: {
+      personId: contactId,
+      peer: theirs.card.key,
+      v2: { latest: theirs.b64, ...extra },
+      ...(mike ? { mike } : {}),
+    },
+  };
+};
 
 export interface CardDeps {
   walletId: () => Promise<string | undefined>;
@@ -225,11 +263,12 @@ export const createCards = (deps: CardDeps) => {
     }
     const keys = await deps.relKeys(room.walletId, gen, j);
     const contactId = room.card.contactId;
-    const pair = pairRoomFromCards(
+    const pair = await pairRoomFromCards(
       room.walletId,
       contactId,
       keys,
       { gen, j },
+      mine,
       answer,
       mine.relay,
       now(),
@@ -288,9 +327,9 @@ export const createCards = (deps: CardDeps) => {
       return;
     }
     const keys = await deps.relKeys(pair.walletId, pair.signer.gen, pair.signer.j);
-    const signed = signCardV2(
+    const signed = await signCard(
       { ...mine, kind: 'answer', answers: answersOf(theirs.key), created: minutes(now()) },
-      keys.seed,
+      keys,
     );
     await api.send(pair.id, CARD_BODY + cardB64(signed), 'action');
     await api.updateRoom(pair.id, r => ({
@@ -371,8 +410,12 @@ export const createCards = (deps: CardDeps) => {
       .filter((c): c is NonNullable<typeof c> => !!c);
     let v2 = { ...room.pair?.v2 };
     for (const c of cards) {
-      const latest = readB64Card(v2.latest);
+      // stored, so its falconed key holds while falconed loads: the downgrade rule always runs
+      const latest = readStoredB64Card(v2.latest);
       if (c.card.kind === 'close') {
+        if (!closes(latest, c.card)) {
+          continue;
+        }
         if (!v2.closed) {
           v2 = { ...v2, closed: now() };
           await note(api, room.id, { ev: 'closed' }, `closed:${c.card.created}`);
@@ -468,8 +511,55 @@ export const createCards = (deps: CardDeps) => {
       // its room is born with the card: nothing older to read
       since: presenceEpoch(card.created * 60),
     });
+    // the card itself, where a QR's short reference finds it (card-v2 `cardRefOf`)
+    if (cardRefOf(fromB64url(b64))) {
+      await svc.api.send(cardRoomId(card.key), CARD_BODY + b64, 'action');
+    }
     await expire(svc);
     return { id: cardRoomId(card.key) };
+  };
+
+  /**
+   * The card a QR's short reference names, read once from its room with a
+   * throwaway identity: only the card whose bytes hash to the reference.
+   */
+  const fetchByRef = async (svc: PeopleService, r: Record<string, unknown>) => {
+    const ref = readCardRef(String(r['ref'] ?? ''));
+    if (!ref) {
+      return { found: false };
+    }
+    const gate = await deps.gate(CARD_DEFAULT_RELAY);
+    if (gate !== 'on') {
+      throw new PeopleNeedsRelay(gate);
+    }
+    const shell: CardV2 = {
+      kind: 'card',
+      revision: 0,
+      key: ref.key,
+      pairKa: ref.pairKa,
+      relay: CARD_DEFAULT_RELAY,
+      caps: 0,
+      created: ref.created,
+    };
+    const room = cardRoom(
+      '',
+      shell,
+      { gen: 0 },
+      { bytes: '', mine: false, contactId: '', shown: now(), state: 'waiting' },
+      false,
+    );
+    const records = await svc.readOnce(room, ephemeralIdentity(), presenceEpoch(ref.created * 60));
+    const b64 = records
+      .filter(m => m.author === ref.key && m.body.startsWith(CARD_BODY))
+      .map(m => m.body.slice(CARD_BODY.length))
+      .find(x => {
+        try {
+          return cardMatchesRef(fromB64url(x), ref);
+        } catch {
+          return false;
+        }
+      });
+    return b64 ? { found: true, card: b64 } : { found: false };
   };
 
   /** unanswered cards past their time: no longer watched, and gone from the list */
@@ -507,7 +597,10 @@ export const createCards = (deps: CardDeps) => {
     const since = presenceEpoch(theirs.created * 60);
     const records = await svc.readOnce(room, ephemeralIdentity(), since);
     const own = records.map(cardOf).filter(c => c?.card.key === theirs.key);
-    return { known: true, closed: own.some(c => c?.card.kind === 'close') };
+    return {
+      known: true,
+      closed: own.some(c => c?.card.kind === 'close' && closes(theirs, c.card)),
+    };
   };
 
   /**
@@ -533,11 +626,12 @@ export const createCards = (deps: CardDeps) => {
     }
     const keys = await deps.relKeys(walletId, signer.gen, signer.j);
     const at = now();
-    const pair = pairRoomFromCards(
+    const pair = await pairRoomFromCards(
       walletId,
       contactId,
       keys,
       signer,
+      mine,
       { b64: theirB64, card: theirs },
       theirs.relay,
       at,
@@ -650,16 +744,20 @@ export const createCards = (deps: CardDeps) => {
     const yes = r['yes'] === true;
     await svc.api.updateRoom(id, x => {
       const v2 = x.pair?.v2;
-      const pending = readB64Card(v2?.pending);
+      const pending = readStoredB64Card(v2?.pending);
       if (!x.pair || !v2 || !pending) {
         return x;
       }
       const { pending: _, ...rest } = v2;
+      // what was held before a pin is checked against what holds now: a card
+      // that would drop or swap their falconed key is never adopted
+      const latest = readStoredB64Card(v2.latest);
+      const take = yes && (!latest || updateKind(latest, pending) !== 'refused');
       return {
         ...x,
         pair: {
           ...x.pair,
-          v2: yes ? { ...rest, latest: v2.pending } : { ...rest, declined: pending.revision },
+          v2: take ? { ...rest, latest: v2.pending } : { ...rest, declined: pending.revision },
         },
       };
     });
@@ -678,7 +776,8 @@ export const createCards = (deps: CardDeps) => {
       throw new Error('that card is not here');
     }
     const keys = await deps.relKeys(room.walletId, room.signer.gen, room.signer.j);
-    const close = signCardV2(
+    const pqKey = falconedKeyOf(card);
+    const close = await signCard(
       {
         kind: 'close',
         revision: card.revision + 1,
@@ -687,8 +786,9 @@ export const createCards = (deps: CardDeps) => {
         relay: card.relay,
         caps: 0,
         created: minutes(now()),
+        ...(pqKey ? { ext: [{ tag: CardExt.falconedKey, value: hexToBytes(pqKey) }] } : {}),
       },
-      keys.seed,
+      keys,
     );
     if (room.card.state === 'cancelled' || room.card.state === 'answered') {
       return { ok: true };
@@ -736,6 +836,7 @@ export const createCards = (deps: CardDeps) => {
   return {
     ops: {
       'card-open': (r: Record<string, unknown>, s: PeopleService) => open(s, r),
+      'card-fetch': (r: Record<string, unknown>, s: PeopleService) => fetchByRef(s, r),
       'card-mark': (r: Record<string, unknown>, s: PeopleService) => mark(s, r),
       'card-cancel': (r: Record<string, unknown>, s: PeopleService) =>
         solo(`cancel:${String(r['roomId'] ?? '')}`, () => cancel(s, r)),

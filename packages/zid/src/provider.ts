@@ -105,7 +105,12 @@ export async function requestDelegation(
   zafu: ZafuHandle,
   sessionPubkey: string,
   opts: ZidOptions = {},
-): Promise<{ walletPubkey: string; signature: string; network: string }> {
+): Promise<{
+  walletPubkey: string;
+  signature: string;
+  network: string;
+  pq?: { falconedKey: string; falconedSignature: string };
+}> {
   const provider = zafu.provider as { connect: () => Promise<void> };
   await provider.connect().catch((e: unknown) => {
     throw connectFailure(e);
@@ -140,6 +145,7 @@ export async function requestDelegation(
       signature: resp.signature,
       // v1 zafu_sign carries no network field; zafu identity keys are penumbra-rooted.
       network: 'penumbra',
+      ...(resp.pq ? { pq: resp.pq } : {}),
     };
   }
   const failed = resp as { error?: string; code?: string };
@@ -175,6 +181,10 @@ export interface ConnectPeer {
   pubkey: string;
   ka: string;
   ka_sig: string;
+  /** their post-quantum MIKE key and its signatures, when their zafu gave them: pass them on */
+  mike?: string;
+  mike_sig?: string;
+  ka_mike_sig?: string;
 }
 
 /**

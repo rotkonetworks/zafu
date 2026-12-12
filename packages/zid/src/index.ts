@@ -42,7 +42,12 @@ export { ZafuError, type ZafuErrorCode } from './errors';
 export { createNoiseChannel, isNoiseHandshakeFailure } from './noise-channel';
 export { openChannel } from './channel-select';
 
-export { createGuestIdentity, type GuestOptions } from './guest';
+export {
+  createGuestIdentity,
+  CONTACT_MIKE_SUITE,
+  type GuestMike,
+  type GuestOptions,
+} from './guest';
 
 export {
   createHttpRelayTransport,
@@ -162,3 +167,10 @@ export type {
 
 export { createPresenceScheduler } from './presence-scheduler';
 export type { PresenceScheduler, PresenceSchedulerDeps, PublishArgs } from './presence-scheduler';
+export { pqSignInMessage, verifyPqSignIn } from './pq-sign-in';
+export {
+  checkFalconedKeys,
+  localFalconedPins,
+  type FalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
