@@ -29,7 +29,13 @@ import type {
   ZafuDecryptResponse,
   ZafuZidPubkeyResponse,
 } from '@zafu/protocol';
-import { CONNECT_KA_MIKE_SUITE, CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
+import {
+  CONNECT_KA_MIKE_SUITE,
+  CONNECT_KA_SUITE,
+  CONNECT_MIKE_SUITE,
+  SITE_FALCONED_SUITE,
+  SITE_KEYS_SUITE,
+} from '@zafu/protocol';
 import { ENCRYPTION_PUBLIC_METHODS } from './zafu-method-names';
 import { sealXWing, openXWing, XWING_LENGTHS, pqKeyAuthMessage } from '@zafu/pq';
 import { isValidExternalSender } from '../../senders/external';
@@ -366,6 +372,7 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
       deriveZidPqPublicKey,
       deriveZidKaForSite,
       deriveZidMikeSeedForSite,
+      siteFalconedSeed,
       ZID_PQ_SUITE,
     } = await import('../../state/identity');
     const site = await zidSiteKeys(origin);
@@ -418,6 +425,31 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         privateKey,
       ),
     );
+    // the site's falconed key (post-quantum contacts on): it vouches for the
+    // site's other keys, and the site key vouches for it
+    let falconed: { falconed: string; falconed_sig: string; falconed_bind: string } | undefined;
+    if (mike) {
+      const { falconedPublicKey, falconedSign } = await import('../../state/falconed');
+      const seed = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
+      try {
+        const key = bytesToHex(await falconedPublicKey(seed));
+        const keys = hexToBytes(bytesToHex(publicKey) + pq_pubkey + ka.publicKey + mike.mike);
+        falconed = {
+          falconed: key,
+          falconed_sig: bytesToHex(
+            await falconedSign(seed, pqKeyAuthMessage(SITE_KEYS_SUITE, origin, 0, keys)),
+          ),
+          falconed_bind: bytesToHex(
+            ed25519.sign(
+              pqKeyAuthMessage(SITE_FALCONED_SUITE, origin, 0, hexToBytes(key)),
+              privateKey,
+            ),
+          ),
+        };
+      } finally {
+        seed.fill(0);
+      }
+    }
     privateKey.fill(0);
 
     return {
@@ -429,6 +461,7 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
       ka: ka.publicKey,
       ka_sig,
       ...mike,
+      ...falconed,
       origin,
     };
   } catch (e) {

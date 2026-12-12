@@ -106,6 +106,17 @@ export interface ZafuSignResponse {
   signature?: Hex;
   /** the site-scoped ZID ed25519 public key, hex. present when success. */
   publicKey?: Hex;
+  /**
+   * The same sign-in, post-quantum: the site's falconed key (ed25519 +
+   * Falcon-512, 929 bytes) and its signature (730 bytes) over
+   * `pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0, challenge)` under the
+   * falconed context {@link ZAFU_FALCONED_CONTEXT}. Present while the person
+   * has post-quantum contacts on and signs from a recovery phrase. A relying
+   * party pins `falconedKey` at first sign-in and from then on requires this
+   * signature under it: a quantum forger of the ed25519 key cannot sign in.
+   * The origin is bound, so it cannot be replayed to another site either.
+   */
+  pq?: { falconedKey: Hex; falconedSignature: Hex };
   error?: string;
   /** machine-readable cause when success is false; prefer it over `error`. Optional (additive). */
   code?: ZafuWireErrorCode;
@@ -159,6 +170,24 @@ export type ZafuZidPubkeyResponse =
        * `pqKeyAuthMessage(CONNECT_MIKE_SUITE, origin, 0, mike)`. Present iff `mike` is.
        */
       mike_sig?: Hex;
+      /**
+       * the site's falconed key (ed25519 + Falcon-512, 929 bytes), hex: the
+       * same key `zafu_sign`'s `pq` signs with. Present while the person has
+       * post-quantum contacts on.
+       */
+      falconed?: Hex;
+      /**
+       * falconed signature (context {@link ZAFU_FALCONED_CONTEXT}) over
+       * `pqKeyAuthMessage(SITE_KEYS_SUITE, origin, 0, pubkey ‖ pq_pubkey ‖ ka ‖ mike)`
+       * (absent keys left out): the falconed key vouches for the site's others.
+       */
+      falconed_sig?: Hex;
+      /**
+       * ed25519 signature by `pubkey` over
+       * `pqKeyAuthMessage(SITE_FALCONED_SUITE, origin, 0, falconed)`: the site
+       * key vouches for the falconed key. Present iff `falconed` is.
+       */
+      falconed_bind?: Hex;
       /**
        * the rotation epoch `pq_pubkey` was derived at (P2 epoch
        * compartmentalization: a leaked epoch seed opens that epoch only. This
@@ -274,6 +303,15 @@ export type ZafuPickContactsResponse = { success: true; contacts: ZafuContact[] 
 
 /** the suite `ka_sig` is made under (zafu_zid_pubkey) */
 export const CONNECT_KA_SUITE = 'x25519-connect-v1';
+
+/** the falconed context every ZID signature is made under (zcli crates/falconed-wasm) */
+export const ZAFU_FALCONED_CONTEXT = 'zafu-zid-v1';
+/** the suite a `zafu_sign` falconed signature frames its challenge with */
+export const ZAFU_SIGN_PQ_SUITE = 'zafu-sign-v1';
+/** the suite `falconed_sig` binds a site's keys under (zafu_zid_pubkey) */
+export const SITE_KEYS_SUITE = 'zafu-site-keys-v1';
+/** the suite `falconed_bind` binds the falconed key to the site key under */
+export const SITE_FALCONED_SUITE = 'zafu-site-falconed-v1';
 
 /** the suite `mike_sig` is made under (zafu_zid_pubkey) */
 export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';

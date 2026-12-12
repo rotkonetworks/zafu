@@ -833,6 +833,23 @@ export const zidKeypairFor = (
   );
 
 /**
+ * The site's falconed seed: from the seed of the ed25519 key `zafu_sign`
+ * signs with, under its own label, so the two keys stay independent. The
+ * caller zeroizes it.
+ */
+export const siteFalconedSeed = (
+  mnemonic: string,
+  origin: string,
+  pref?: ZidSitePreference,
+  zidIndex = 0,
+): Uint8Array => {
+  const kp = zidKeypairFor(mnemonic, origin, pref, zidIndex);
+  const seed = hkdfLabel(kp.privateKey, 'zafu-site-falconed-v1');
+  kp.privateKey.fill(0);
+  return seed;
+};
+
+/**
  * resolve which zid to use for a given origin based on preference.
  * default: site-specific for the "default" identity.
  *

@@ -217,6 +217,7 @@ async function connectWallet(
     mode: 'zafu',
     walletPubkey: delegation.walletPubkey,
     delegation: delegation.signature,
+    ...(delegation.pq ? { delegationPq: delegation.pq } : {}),
     disconnect: () => {
       /* clear session */
     },

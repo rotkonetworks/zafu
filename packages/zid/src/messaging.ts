@@ -64,6 +64,12 @@ export interface ZidRecipient {
   pq_epoch?: number;
   /** the origin pq_pubkey was signed for; needed to verify pq_sig. */
   origin?: string;
+  /** the site's falconed key (post-quantum contacts on), hex: see `zafu_zid_pubkey` */
+  falconed?: string;
+  /** falconed signature vouching for the site's other keys */
+  falconed_sig?: string;
+  /** ed25519 signature by `pubkey` vouching for `falconed` */
+  falconed_bind?: string;
 }
 
 /** unwrap a wallet response: throw a typed error, or return the success value. */
@@ -161,6 +167,12 @@ export interface ZidSignature {
   signature: string;
   /** the site-scoped ZID ed25519 public key that signed, hex. */
   publicKey: string;
+  /**
+   * the same sign-in, post-quantum, when the person has it on: the site's
+   * falconed key and its signature over this origin and challenge. Verify with
+   * `verifyPqSignIn`, pinning `falconedKey` at the first sign-in.
+   */
+  pq?: { falconedKey: string; falconedSignature: string };
 }
 
 /**
@@ -187,7 +199,11 @@ export async function sign(
   if (!resp.signature || !resp.publicKey) {
     throw new ZafuError('wallet_error', 'sign: wallet returned no signature');
   }
-  return { signature: resp.signature, publicKey: resp.publicKey };
+  return {
+    signature: resp.signature,
+    publicKey: resp.publicKey,
+    ...(resp.pq ? { pq: resp.pq } : {}),
+  };
 }
 
 /** As `sign`, but hex-encodes raw message bytes for you. */
@@ -211,6 +227,13 @@ export async function zidPubkey(zafu: ZafuHandle): Promise<ZidRecipient> {
     pq_sig: resp.pq_sig,
     pq_epoch: resp.pq_epoch,
     origin: resp.origin,
+    ...(resp.falconed
+      ? {
+          falconed: resp.falconed,
+          falconed_sig: resp.falconed_sig,
+          falconed_bind: resp.falconed_bind,
+        }
+      : {}),
   };
 }
 

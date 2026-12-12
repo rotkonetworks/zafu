@@ -142,6 +142,12 @@ export interface ZidIdentity {
   walletPubkey?: string;
   /** delegation signature proving wallet authorized this session */
   delegation?: string;
+  /**
+   * The same delegation signed post-quantum, when the person has it on: the
+   * site's falconed key and signature (see `pqSignInMessage` for the bytes).
+   * A relying party that pins `falconedKey` at first sign-in can require it.
+   */
+  delegationPq?: { falconedKey: string; falconedSignature: string };
   /** disconnect and clear session */
   disconnect: () => void;
 }
