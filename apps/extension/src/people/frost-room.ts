@@ -207,7 +207,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const HEX = /^(?:[0-9a-f]{2})+$/;
 const KEY = /^[0-9a-f]{64}$/;
-const SIG = /^[0-9a-f]{128}$/;
+// ed25519, or ed25519 and falconed once the member is pinned (people/group-pq)
+const SIG = /^(?:[0-9a-f]{128}|[0-9a-f]{1588})$/;
 /** raw bytes per record: base64 of this plus framing stays under a group room's body */
 const CHUNK = 2600;
 /** key setups a room keeps the round records of */

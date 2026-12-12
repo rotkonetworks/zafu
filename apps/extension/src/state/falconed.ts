@@ -13,13 +13,19 @@ export const FALCONED_PUBLIC_KEY_BYTES = 929;
 export const FALCONED_SIGNATURE_BYTES = 730;
 
 let loading: Promise<unknown> | undefined;
+let loaded = false;
 
 /** load once; a failed load is retried on the next call, not cached */
 const ready = (): Promise<unknown> =>
-  (loading ??= init().catch((e: unknown) => {
-    loading = undefined;
-    throw e;
-  }));
+  (loading ??= init().then(
+    () => {
+      loaded = true;
+    },
+    (e: unknown) => {
+      loading = undefined;
+      throw e;
+    },
+  ));
 
 /** run `fn` with the key `seed` makes, freed (zeroized inside the wasm) after */
 const withKey = async <T>(seed: Uint8Array, fn: (k: FalconedKey) => T): Promise<T> => {
@@ -79,3 +85,15 @@ export const followCardPq = (): void => {
     // no extension storage (tests)
   }
 };
+
+/** load the wasm now, so `falconedVerifyNow` can answer */
+export const falconedReady = async (): Promise<void> => {
+  await ready();
+};
+
+/** a synchronous verify for folds that cannot wait; false until `falconedReady` resolved */
+export const falconedVerifyNow = (
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): boolean => loaded && verifyIn(publicKey, message, signature);

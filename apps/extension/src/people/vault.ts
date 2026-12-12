@@ -136,6 +136,8 @@ export interface PeopleRoom {
      * then on their records must be falconed-signed
      */
     pq?: Record<string, string>;
+    /** when (author seconds) each pinned key was said: their short signatures count only before */
+    pqAt?: Record<string, number>;
     /** the room (by id) this device announced its own falconed key in */
     pqSaid?: string;
   };

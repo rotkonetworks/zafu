@@ -647,6 +647,7 @@ export const createGroups = (deps: GroupDeps) => {
       }
     }
     const newPq = Object.keys(pq).some(k => !g.pq?.[k]);
+    const fresh = Object.fromEntries(Object.entries(pq).filter(([k]) => !g.pq?.[k]));
     if (log === g.log && !heard && !Object.keys(said).length && !newPq && !pqSaid) {
       return undefined;
     }
@@ -664,7 +665,18 @@ export const createGroups = (deps: GroupDeps) => {
           names,
           seals: { ...cur.seals, ...seals },
           // the first key a member said stays theirs
-          ...(newPq || cur.pq ? { pq: { ...pq, ...cur.pq } } : {}),
+          ...(newPq || cur.pq
+            ? {
+                pq: {
+                  ...Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, v.key])),
+                  ...cur.pq,
+                },
+                pqAt: {
+                  ...Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, v.at])),
+                  ...cur.pqAt,
+                },
+              }
+            : {}),
           ...(pqSaid ? { pqSaid } : {}),
           members:
             !cur.g && next

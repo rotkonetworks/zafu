@@ -27,6 +27,10 @@ vi.mock('@repo/falconed-wasm', async importOriginal => {
 vi.setConfig({ testTimeout: 60_000 });
 
 const { deriveRoomKeys } = await import('../state/identity');
+const { groupSign, groupVerify } = await import('./group-pq');
+const { falconedPublicKey, falconedReady } = await import('../state/falconed');
+const { sigMessage } = await import('@zafu/zirc/leaderless');
+const { bytesToHex } = await import('@noble/hashes/utils');
 const { groupId } = await import('./groups');
 const { comeIn, peopleWallet, realPake, relayBoard } = await import('./door.test-util');
 type Pake = Awaited<ReturnType<typeof realPake>>;
@@ -105,5 +109,49 @@ describe('falconed in a group', () => {
     await talk(a, b, G, 'plain as before', clock);
     expect(b.lines(groupId(G))?.some(l => l.endsWith('plain as before'))).toBe(true);
     flag.on = true;
+  });
+
+  test('inside group records: a pinned member signs long; its short signatures count only before its pin', async () => {
+    await falconedReady();
+    const k = deriveRoomKeys(ALICE, 0, 'aa'.repeat(16));
+    const pin = bytesToHex(await falconedPublicKey(k.falconedSeed));
+    const base = { kind: 'group', group: { G: 'g', founder: k.pubkey, mine: true, members: [] } };
+    const pinned = {
+      ...base,
+      group: { ...base.group, pq: { [k.pubkey]: pin }, pqAt: { [k.pubkey]: 1000 } },
+    } as never;
+    const msg = sigMessage('ab'.repeat(32));
+
+    const long = await groupSign(pinned, k, msg);
+    expect(long).toHaveLength((64 + 730) * 2);
+    const short = await groupSign(base as never, k, msg);
+    expect(short).toHaveLength(128);
+
+    // posted before the pin, a short one still counts (the group they were already in reads)
+    expect(groupVerify(pinned, () => 999)(msg, short, k.pubkey)).toBe(true);
+    // posted after the pin, it does not: a forger with only the classical key gets nowhere
+    expect(groupVerify(pinned, () => 1000)(msg, short, k.pubkey)).toBe(false);
+    expect(groupVerify(pinned, () => undefined)(msg, short, k.pubkey)).toBe(false);
+    // the long one holds under the pin; a broken or foreign falconed half does not
+    expect(groupVerify(pinned, () => 2000)(msg, long, k.pubkey)).toBe(true);
+    const broken = long.slice(0, 128) + '00'.repeat(730);
+    expect(groupVerify(pinned, () => 2000)(msg, broken, k.pubkey)).toBe(false);
+    const other = deriveRoomKeys(BOB, 0, 'aa'.repeat(16));
+    const foreign =
+      long.slice(0, 128) +
+      (
+        await groupSign(
+          {
+            ...pinned,
+            group: { ...(pinned as { group: object }).group, pq: { [other.pubkey]: pin } },
+          } as never,
+          other,
+          msg,
+        )
+      ).slice(128);
+    expect(groupVerify(pinned, () => 2000)(msg, foreign, k.pubkey)).toBe(false);
+    // unpinned: short or long, by the ed25519 half
+    expect(groupVerify(base as never, () => 2000)(msg, short, k.pubkey)).toBe(true);
+    expect(groupVerify(base as never, () => 2000)(msg, long, k.pubkey)).toBe(true);
   });
 });

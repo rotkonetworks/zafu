@@ -73,6 +73,7 @@ import {
 import { encodeWire } from './door';
 import { inviteFor } from './door-run';
 import { memberName, wordName } from './word-name';
+import { groupSign, groupVerify } from './group-pq';
 import { RETENTION_MS, type PeopleApi, type PeopleService, type RecordHandler } from './service';
 import type { GroupMember, PeopleRoom } from './vault';
 
@@ -84,8 +85,22 @@ export const verify: Verify = (msg, sig, key) => {
   }
 };
 
-const signId = (k: Pick<XidKeys, 'seed'>, id: string) =>
-  bytesToHex(ed25519.sign(sigMessage(id), k.seed));
+/** the signatures in a room's records, by when the record carrying each was posted */
+const postedAtIn = (room: PeopleRoom): ((sig: string) => number | undefined) => {
+  const at = new Map<string, number>();
+  for (const m of readMsgs(room.frost?.msgs)) {
+    const b = m.body as { sig?: unknown; js?: unknown; os?: unknown };
+    for (const s of [b.sig, b.js, b.os]) {
+      if (typeof s === 'string' && !at.has(s)) {
+        at.set(s, m.at);
+      }
+    }
+  }
+  return s => at.get(s);
+};
+
+/** the room's signature rule: pinned members sign with falconed from their pin on (./group-pq) */
+const roomVerify = (room: PeopleRoom): Verify => groupVerify(room, postedAtIn(room));
 
 /** the joiner's proof to the invite's owner that it is the one the door run let in */
 export const joinMac = (pakeKey: string, join: string): string =>
@@ -168,6 +183,7 @@ export interface LxView {
  * seated, so it needs `me` (this member's key in it).
  */
 export const viewOf = (room: PeopleRoom, me?: string): LxView | undefined => {
+  const vfy = roomVerify(room);
   const pair = room.kind === 'pair' && room.pair?.peer && me ? [me, room.pair.peer] : undefined;
   const rec = pair
     ? {
@@ -189,8 +205,8 @@ export const viewOf = (room: PeopleRoom, me?: string): LxView | undefined => {
         joins: new Map(),
         over: false,
       }
-    : membershipOf(rec, verify);
-  const rosters = rostersOf(rec, m, verify, madeIn(room));
+    : membershipOf(rec, vfy);
+  const rosters = rostersOf(rec, m, vfy, madeIn(room));
   const wallets = new Map<string, Genesis>();
   const deals = new Map<string, Deal>();
   const said = new Map<string, string>();
@@ -215,7 +231,7 @@ export const viewOf = (room: PeopleRoom, me?: string): LxView | undefined => {
   return {
     m,
     rosters,
-    rotations: pair ? [] : rotationsFrom(rec, rosters, verify),
+    rotations: pair ? [] : rotationsFrom(rec, rosters, vfy),
     wallets,
     deals,
     twice,
@@ -410,7 +426,14 @@ export const createLeaderless = (deps: LxDeps) => {
     if (!held) {
       throw new Error('you already agreed to another roster here');
     }
-    await post(api, room.id, { t: 'rs', v: 2, id, r, k: k.pubkey, sig: signId(k, id) });
+    await post(api, room.id, {
+      t: 'rs',
+      v: 2,
+      id,
+      r,
+      k: k.pubkey,
+      sig: await groupSign(room, k, sigMessage(id)),
+    });
   };
 
   /** the invite's owner: co-sign the join its own door run let in, and show newcomers the seats */
@@ -441,7 +464,7 @@ export const createLeaderless = (deps: LxDeps) => {
         !d?.mk ||
         d.th !== h.j.th ||
         joinMac(d.mk, id) !== h.jm ||
-        !verify(sigMessage(id), h.js, h.j.joiner) ||
+        !roomVerify(room)(sigMessage(id), h.js, h.j.joiner) ||
         (d.cosigned && d.cosigned !== id)
       ) {
         continue;
@@ -466,7 +489,7 @@ export const createLeaderless = (deps: LxDeps) => {
           id: h.id,
           j: h.j,
           js: h.js,
-          os: signId(me, id),
+          os: await groupSign(room, me, sigMessage(id)),
         }),
       );
     }
@@ -576,7 +599,13 @@ export const createLeaderless = (deps: LxDeps) => {
       ) {
         const i = inviteFor(d, moved, me.pubkey);
         const id = inviteId(i);
-        await post(api, room.id, { t: 'i', v: 2, id, i, sig: signId(me, id) });
+        await post(api, room.id, {
+          t: 'i',
+          v: 2,
+          id,
+          i,
+          sig: await groupSign(room, me, sigMessage(id)),
+        });
       }
     }
     for (const k of gone) {
@@ -613,7 +642,14 @@ export const createLeaderless = (deps: LxDeps) => {
         s => ({ ...s, up: id }),
       );
       if (held) {
-        await post(api, room.id, { t: 'up', v: 2, id, u, k: me.pubkey, sig: signId(me, id) });
+        await post(api, room.id, {
+          t: 'up',
+          v: 2,
+          id,
+          u,
+          k: me.pubkey,
+          sig: await groupSign(room, me, sigMessage(id)),
+        });
         await sayHello(api, room, me);
       }
     }
@@ -621,14 +657,14 @@ export const createLeaderless = (deps: LxDeps) => {
     const sigs = new Map<string, Set<string>>();
     let done: Upgrade | undefined;
     for (const { body: b } of readMsgs(room.frost?.msgs)) {
-      if (b.t === 'up' && b.u.G === u.G && verify(sigMessage(b.id), b.sig, b.k)) {
+      if (b.t === 'up' && b.u.G === u.G && roomVerify(room)(sigMessage(b.id), b.sig, b.k)) {
         const k = (sigs.get(b.id) ?? new Set()).add(b.k);
         sigs.set(b.id, k);
         done = b.u.members.every(x => k.has(x)) ? b.u : done;
       }
     }
     if (done) {
-      const m = membershipOf(recordsOf(room)!, verify);
+      const m = membershipOf(recordsOf(room)!, roomVerify(room));
       await api.updateRoom(room.id, x => ({
         ...x,
         group: { ...x.group!, g: G, members: seatsOf(x, m), told: m.members.size },
@@ -668,7 +704,14 @@ export const createLeaderless = (deps: LxDeps) => {
     for (const id of Object.values(signed?.r ?? {})) {
       const rv = v.rosters.find(x => x.id === id);
       if (rv && !rv.signed.has(me.pubkey)) {
-        await post(api, room.id, { t: 'rs', v: 2, id, r: rv.r, k: me.pubkey, sig: signId(me, id) });
+        await post(api, room.id, {
+          t: 'rs',
+          v: 2,
+          id,
+          r: rv.r,
+          k: me.pubkey,
+          sig: await groupSign(room, me, sigMessage(id)),
+        });
       }
     }
     const seats = seatsOf(room, v.m);
@@ -804,7 +847,7 @@ export const createLeaderless = (deps: LxDeps) => {
       id: rot.R,
       r,
       k: me.pubkey,
-      sig: signId(me, rot.R),
+      sig: await groupSign(room, me, sigMessage(rot.R)),
     });
     await post(svc.api, room.id, {
       t: 'rot',
@@ -813,7 +856,7 @@ export const createLeaderless = (deps: LxDeps) => {
       rot,
       r,
       k: me.pubkey,
-      sig: signId(me, id),
+      sig: await groupSign(room, me, sigMessage(id)),
       box,
     });
     void svc.api.sync(room.id).catch(() => undefined);
@@ -846,7 +889,7 @@ export const createLeaderless = (deps: LxDeps) => {
       rot: x.rot,
       r: x.roster.r,
       k: me.pubkey,
-      sig: signId(me, id),
+      sig: await groupSign(room, me, sigMessage(id)),
     });
     void svc.api.sync(room.id).catch(() => undefined);
     return { ok: true };
@@ -917,7 +960,13 @@ export const createLeaderless = (deps: LxDeps) => {
         }
         const w = { join };
         const id = withdrawId(w);
-        await post(svc.api, room.id, { t: 'wd', v: 2, id, w, sig: signId(me, id) });
+        await post(svc.api, room.id, {
+          t: 'wd',
+          v: 2,
+          id,
+          w,
+          sig: await groupSign(room, me, sigMessage(id)),
+        });
         void svc.api.sync(room.id).catch(() => undefined);
         return { ok: true };
       },
