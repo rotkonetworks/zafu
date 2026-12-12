@@ -12,7 +12,7 @@ const collect = async <T>(it: AsyncIterable<T>) => {
 };
 
 describe('txidMemoFetcher', () => {
-  it('asks for each txid in wire order and yields one block per height', async () => {
+  it('asks for each txid in display order and yields one block per height', async () => {
     const asked: string[] = [];
     const client = {
       getTransaction: async (txid: Uint8Array) => {
@@ -31,7 +31,7 @@ describe('txidMemoFetcher', () => {
         onProgress: (a, b) => progress.push([a, b]),
       }),
     );
-    expect(asked).toEqual(['0b0a', '0d0c', '0f0e']);
+    expect(asked).toEqual(['0a0b', '0c0d', '0e0f']);
     expect(events.map(e => [e.bucketStart, e.blocks[0]!.height, e.blocks[0]!.txs.length])).toEqual([
       [100, 150, 2],
       [200, 260, 1],

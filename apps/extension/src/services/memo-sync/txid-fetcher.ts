@@ -1,8 +1,7 @@
 import { bucketOf, type MemoFetcher } from './types';
 
-/** display-order txid hex -> the wire-order bytes lightwalletd's TxFilter.hash takes */
-const wireTxid = (displayHex: string): Uint8Array =>
-  Uint8Array.from(displayHex.match(/../g) ?? [], b => parseInt(b, 16)).reverse();
+const txidBytes = (displayHex: string): Uint8Array =>
+  Uint8Array.from(displayHex.match(/../g) ?? [], b => parseInt(b, 16));
 
 /**
  * Memos on a standard lightwalletd: fetch each of the wallet's own
@@ -23,7 +22,7 @@ export const txidMemoFetcher = (
         return;
       }
       const txs = await Promise.all(
-        [...txids].map(async id => ({ data: (await client.getTransaction(wireTxid(id))).data })),
+        [...txids].map(async id => ({ data: (await client.getTransaction(txidBytes(id))).data })),
       );
       yield { bucketStart: bucketOf(height), blocks: [{ height, txs }] };
       ctx.onProgress?.(++done, txidsByHeight.size);

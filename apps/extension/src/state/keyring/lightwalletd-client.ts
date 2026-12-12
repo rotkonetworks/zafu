@@ -173,8 +173,8 @@ export class LightwalletdClient implements ZcashClient {
 
   async getTransaction(txid: Uint8Array): Promise<{ data: Uint8Array; height: number }> {
     // GetTransaction(TxFilter{ block=1, index=2, hash=3 }) → RawTransaction { data=1; height=2 }.
-    // `txid` is in wire (internal) byte order, as CompactTx.hash and GetAddressUtxos carry it.
-    const req = new Uint8Array([0x1a, ...this.lengthDelimited(txid)]);
+    // TxFilter.hash is wire (internal) order; the wallet hands over display order.
+    const req = new Uint8Array([0x1a, ...this.lengthDelimited(Uint8Array.from(txid).reverse())]);
     const resp = await this.grpcCall('GetTransaction', req);
     return this.parseRawTransaction(resp);
   }
@@ -439,7 +439,10 @@ export class LightwalletdClient implements ZcashClient {
       } else if (wire === 2) {
         const data = val as Uint8Array;
         if (field === 1) {
-          utxo.txid = data;
+          // wire order on the wire; the transparent builders reverse display
+          // order into the outpoint, so wire bytes here spend a coin that
+          // does not exist
+          utxo.txid = Uint8Array.from(data).reverse();
         } else if (field === 3) {
           utxo.script = data;
         } else if (field === 6) {

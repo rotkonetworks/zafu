@@ -81,6 +81,7 @@ export interface ZcashClient {
   /** one address per request: a request naming several tells the node they are one wallet */
   getAddressUtxos(address: string, startHeight?: number, maxEntries?: number): Promise<Utxo[]>;
   getTaddressTxids(address: string, startHeight?: number): Promise<Uint8Array[]>;
+  /** `txid` in display byte order on every backend */
   getTransaction(txid: Uint8Array): Promise<{ data: Uint8Array; height: number }>;
   getBlockTime(height: number): Promise<number>;
   /**

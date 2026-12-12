@@ -15,23 +15,19 @@ const hexBytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], b => parse
 
 /**
  * Whether the server has `txid` (`found`, mempool included) and the block it
- * is in. A failure reads as "not seen", never "gone". Backends disagree on
- * the byte order of TxFilter.hash, so display order is tried, then wire order.
+ * is in. A failure reads as "not seen", never "gone".
  */
 export const lookupOwnTx = async (
   client: Pick<ZcashClient, 'getTransaction'>,
   txid: string,
 ): Promise<{ found: boolean; height?: number }> => {
-  const display = hexBytes(txid);
-  for (const hash of [display, display.slice().reverse()]) {
-    try {
-      const raw = await client.getTransaction(hash);
-      if (raw.data.length > 0) {
-        return { found: true, height: raw.height > 0 ? raw.height : undefined };
-      }
-    } catch {
-      // not in this order, or unreachable
+  try {
+    const raw = await client.getTransaction(hexBytes(txid));
+    if (raw.data.length > 0) {
+      return { found: true, height: raw.height > 0 ? raw.height : undefined };
     }
+  } catch {
+    // unreachable, or not there
   }
   return { found: false };
 };

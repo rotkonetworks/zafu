@@ -162,6 +162,21 @@ describe('LightwalletdClient decoding', () => {
     });
   });
 
+  test('utxo and GetTransaction txids are display order, the wire carries internal', async () => {
+    // testnet 1a3f6ddb..6193: a coin a shield could not spend while its
+    // outpoint carried the wire bytes reversed a second time
+    const display = '1a3f6ddb4ce84c5cf2a6557da8f7dbe2d1444b2f48008c5303ba6fbcbf6d6193';
+    const wire = Buffer.from(display, 'hex').reverse();
+    serve(frame(msg(lField(1, [...lField(1, wire), vField(2, 0), vField(4, 3_000_000)]))));
+    const [utxo] = await client().getAddressUtxos('tm1');
+    expect(Buffer.from(utxo!.txid).toString('hex')).toBe(display);
+
+    const fetch = serve(frame(msg(lField(1, [5]), vField(2, 4_736_443))));
+    await client().getTransaction(utxo!.txid);
+    const body = Buffer.from(fetch.mock.calls[0]![1].body as Uint8Array);
+    expect(body.includes(wire)).toBe(true);
+  });
+
   test('GetBlock: time=5', async () => {
     serve(frame(msg(vField(2, 10), lField(3, fill(32, 1)), vField(5, 1_650_000_000))));
     await expect(client().getBlockTime(10)).resolves.toBe(1_650_000_000);

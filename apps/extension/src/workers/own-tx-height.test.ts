@@ -64,10 +64,10 @@ describe('transparent-only sends', () => {
     ];
     await ownTxHeights(server, sent, 10, asked);
     await ownTxHeights(server, sent, 10, asked);
-    // one txid, both byte orders, one pass
-    expect(server.getTransaction).toHaveBeenCalledTimes(2);
+    // one txid, one pass
+    expect(server.getTransaction).toHaveBeenCalledTimes(1);
     await ownTxHeights(server, sent, 11, asked);
-    expect(server.getTransaction).toHaveBeenCalledTimes(4);
+    expect(server.getTransaction).toHaveBeenCalledTimes(2);
   });
 
   it('in the mempool is found with no height; an unreachable server is "not seen"', async () => {
