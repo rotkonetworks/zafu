@@ -1275,6 +1275,8 @@ export interface XidKeys {
   /** X-Wing public key, hex: what a peer seals to */
   xwingPublicKey: string;
   xwingSeed: Uint8Array;
+  /** falconed seed: the post-quantum key that signs beside `seed` (pqContacts) */
+  falconedSeed: Uint8Array;
 }
 
 /** `HKDF-SHA256(ikm = material, no salt, info = label)`, 32 bytes */
@@ -1285,6 +1287,7 @@ const xidKeysFrom = (material: Uint8Array): XidKeys => {
   const seed = hkdfLabel(material, 'inception');
   const pubkey = bytesToHex(ed25519.getPublicKey(seed));
   const xwingSeed = hkdfLabel(material, 'xwing');
+  const falconedSeed = hkdfLabel(material, 'falconed');
   material.fill(0);
   return {
     pubkey,
@@ -1292,6 +1295,7 @@ const xidKeysFrom = (material: Uint8Array): XidKeys => {
     seed,
     xwingPublicKey: bytesToHex(xwingPublicKeyFromSeed(xwingSeed)),
     xwingSeed,
+    falconedSeed,
   };
 };
 
@@ -1344,8 +1348,6 @@ export interface RelationshipKeys extends XidKeys {
   kaSeed: Uint8Array;
   /** MIKE seed: the post-quantum half of discovery, when both cards carry a MIKE key */
   mikeSeed: Uint8Array;
-  /** falconed seed: the post-quantum key that signs this relationship's cards beside `seed` */
-  falconedSeed: Uint8Array;
 }
 
 /**
@@ -1384,9 +1386,8 @@ export const deriveRelationshipKeys = (
     );
     const kaSeed = hkdfLabel(rel, 'contact-ka');
     const mikeSeed = hkdfLabel(rel, 'contact-mike');
-    const falconedSeed = hkdfLabel(rel, 'falconed');
     const kaPublicKey = bytesToHex(x25519.getPublicKey(kaSeed));
-    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed, falconedSeed };
+    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed };
   });
 };
 

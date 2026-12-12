@@ -37,13 +37,23 @@ export const identityOf = (k: Pick<XidKeys, 'pubkey' | 'seed'>, pq?: RoomPq): Ro
   ...(pq ? { requiresLong: (author: string) => !!pq.pinOf(author) } : {}),
 });
 
-export const verify = (data: Uint8Array, sig: string, pubkey: string): Promise<boolean> => {
+/** the inception key's signature: alone, or the first half of a long one */
+const verifyEd = (data: Uint8Array, sig: string, pubkey: string): Promise<boolean> => {
   try {
     return Promise.resolve(ed25519.verify(sig, data, pubkey));
   } catch {
     return Promise.resolve(false);
   }
 };
+
+/**
+ * Where nothing is pinned: a short signature, or a long one by its ed25519
+ * half, so a zafu with post-quantum contacts off still hears people with it on.
+ */
+export const verify = (data: Uint8Array, sig: string, pubkey: string): Promise<boolean> =>
+  sig.length / 2 === ED_SIG + FALCONED_SIGNATURE_BYTES
+    ? verifyEd(data, sig.slice(0, ED_SIG * 2), pubkey)
+    : verifyEd(data, sig, pubkey);
 
 /**
  * A short signature on the inception key; a long one is that and a falconed
@@ -55,12 +65,12 @@ const verifyWith =
   async (data: Uint8Array, sig: string, pubkey: string): Promise<boolean> => {
     const bytes = sig.length / 2;
     if (bytes === ED_SIG) {
-      return verify(data, sig, pubkey);
+      return verifyEd(data, sig, pubkey);
     }
     if (bytes !== ED_SIG + FALCONED_SIGNATURE_BYTES) {
       return false;
     }
-    if (!(await verify(data, sig.slice(0, ED_SIG * 2), pubkey))) {
+    if (!(await verifyEd(data, sig.slice(0, ED_SIG * 2), pubkey))) {
       return false;
     }
     const pin = pinOf(pubkey);

@@ -275,7 +275,9 @@ export type GroupWire =
   /** one piece of a FROST message (people/frost-room): `i` of `n`, all sharing `mid` */
   | { kind: 'kc'; mid: string; i: number; n: number; data: Uint8Array }
   /** in a pair room: "join my deal group", its code and name (people/deal) */
-  | { kind: 'dj'; code: string; group: string };
+  | { kind: 'dj'; code: string; group: string }
+  /** a member's falconed key, bound to its room key by a falconed signature (people/group-pq) */
+  | { kind: 'pqid'; key: string; falconed: string; bind: string };
 
 const SALT = /^[0-9a-f]{32}$/;
 const JID = /^[0-9a-f]{16}$/;
@@ -304,7 +306,9 @@ export const encodeWire = (r: GroupWire): string => {
                     ? [r.mid, String(r.i), String(r.n), r.data]
                     : r.kind === 'dj'
                       ? [r.code, r.group]
-                      : [JSON.stringify(r.names)];
+                      : r.kind === 'pqid'
+                        ? [r.key, hexToBytes(r.falconed), hexToBytes(r.bind)]
+                        : [JSON.stringify(r.names)];
   return `zg1:${r.kind}:${b64url(lpAll(fields))}`;
 };
 
@@ -358,6 +362,10 @@ export const decodeWire = (body: string): GroupWire | undefined => {
           : undefined;
       case 'log':
         return { kind: 'log', entry: JSON.parse(t(0)) as ChannelGenesis | ChannelRecord };
+      case 'pqid':
+        return HEX64.test(t(0)) && f[1]?.length === 929 && f[2]?.length === 730
+          ? { kind: 'pqid', key: t(0), falconed: bytesToHex(f[1]), bind: bytesToHex(f[2]) }
+          : undefined;
       case 'kc': {
         const [i, n] = [Number(t(1)), Number(t(2))];
         return /^[0-9a-f]{16}$/.test(t(0)) &&

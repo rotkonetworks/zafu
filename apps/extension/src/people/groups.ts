@@ -41,7 +41,9 @@ import {
 import { packFrost } from './frost-room';
 import { inviteFor } from './door-run';
 import { verify } from './keys';
-import { joinMac } from './lx';
+import { joinMac, roomIdOf } from './lx';
+import { pqidBody, pqidsIn } from './group-pq';
+import { pqContactsOn } from '../state/mike';
 import type { Gate, PeopleApi, PeopleService, RecordHandler } from './service';
 import { PeopleNeedsRelay } from './service';
 import type { DoorHeard, GroupMember, PeopleRoom } from './vault';
@@ -582,10 +584,20 @@ export const createGroups = (deps: GroupDeps) => {
    * What members say about themselves (a hello: their name and seal key),
    * and, in a group an older zafu made, its founder's roster log and names.
    */
-  const onGroup: RecordHandler = async (room, records) => {
+  const onGroup: RecordHandler = async (room, records, api) => {
     const g = room.group;
     if (!g) {
       return undefined;
+    }
+    // falconed keys members said; and ours, once per room, while pqContacts is on
+    const pqOn = await pqContactsOn();
+    const pq = pqOn ? await pqidsIn(room, records) : {};
+    const here = roomIdOf(room);
+    let pqSaid: string | undefined;
+    if (pqOn && !g.gone && g.pqSaid !== here) {
+      const k = await keysFor(room);
+      await api.send(room.id, await pqidBody(room, k), 'action');
+      pqSaid = here;
     }
     const wires = records
       .map(m => ({ m, w: decodeWire(m.body) }))
@@ -634,7 +646,8 @@ export const createGroups = (deps: GroupDeps) => {
         }
       }
     }
-    if (log === g.log && !heard && !Object.keys(said).length) {
+    const newPq = Object.keys(pq).some(k => !g.pq?.[k]);
+    if (log === g.log && !heard && !Object.keys(said).length && !newPq && !pqSaid) {
       return undefined;
     }
     // applied to the room as it is NOW. A legacy log only grows, so the longer
@@ -650,6 +663,9 @@ export const createGroups = (deps: GroupDeps) => {
           log: next,
           names,
           seals: { ...cur.seals, ...seals },
+          // the first key a member said stays theirs
+          ...(newPq || cur.pq ? { pq: { ...pq, ...cur.pq } } : {}),
+          ...(pqSaid ? { pqSaid } : {}),
           members:
             !cur.g && next
               ? rosterOf(next, names, room.createdAt)

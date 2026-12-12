@@ -131,6 +131,13 @@ export interface PeopleRoom {
     names?: Record<string, string>;
     /** a deal group's terms, founder side: what its shared wallet is for */
     deal?: Deal;
+    /**
+     * members' falconed keys, the first each announced (people/group-pq): from
+     * then on their records must be falconed-signed
+     */
+    pq?: Record<string, string>;
+    /** the room (by id) this device announced its own falconed key in */
+    pqSaid?: string;
   };
   /**
    * a card's room (people/cards): where the answer to a card you showed lands,
