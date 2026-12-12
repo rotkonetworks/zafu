@@ -4,19 +4,24 @@
  * X25519 step per change of direction, and an ML-KEM-768 step per round trip.
  *
  * Handshake. Either side starts one when it has no session. The starter draws
- * an ephemeral X25519 key e, encapsulates to the peer's X-Wing key and takes
- *   SK = HKDF(root ‖ X25519(e, ka_peer) ‖ ss_xwing, "zafu-session-v1",
- *             lp(bind) ‖ e ‖ ct ‖ t)
- * where root is the pair room's secret (X25519 + MIKE + X-Wing of the two
- * relationship keys) and bind names both identities. No signature: only the
- * holders of the static keys can derive SK. A fresh e and encapsulation each
- * time, so a restore that starts again never reuses a key.
+ * an ephemeral X25519 key e and takes
+ *   SK = HKDF(root ‖ X25519(e, ka_peer) ‖ X25519(ka_me, ka_peer),
+ *             "zafu-session-v2", lp(bind) ‖ e ‖ t)
+ * where root is the pair room's secret (X25519 + MIKE or X-Wing of the two
+ * relationship keys: post-quantum) and bind names both identities. No
+ * signature: starting one takes a relationship private key, never only the
+ * stored room secret. A fresh e each time, so a restore that starts again
+ * never reuses a key. Lines of the starter's first chain are readable by
+ * whoever later holds the peer's long-lived keys (no one-time prekeys), so
+ * the peer answers at once and the chain turns.
  *
- * Sessions. A room keeps a few, by handshake id. Both sides send on the same
- * one, the newest handshake (ties: the lower id), and still open lines on
- * the others, so two handshakes started at once lose nothing. A handshake
- * older than the newest, or one seen before, is refused: a replayed handshake
- * cannot roll a session back. A new one counts only once its line opens.
+ * Sessions. A room keeps a few. You send on the one most recently made or
+ * taken on this device; both directions work on every session, so two
+ * handshakes that cross lose nothing even when the two sides pick different
+ * ones. A handshake is refused when seen before, dated in the future, dated
+ * before this state's floor (a restored device sets it, so the room's old
+ * handshake read again after a restore cannot bring a dead session back), or
+ * more than the relay's retention older than the newest one.
  *
  * Ratchets. Each sending chain starts with a fresh X25519 key and, in its
  * header, either a fresh ML-KEM encapsulation key or a ciphertext answering
@@ -24,7 +29,9 @@
  * starts the chain. The header (and the handshake, in the starter's first
  * chain) is repeated on every line of the chain, so any one line that lands
  * is enough. Lines are ChaCha20-Poly1305 under a one-time key, the header as
- * associated data.
+ * associated data. Keys for lines not yet arrived are kept at most
+ * {@link MAX_SKIPPED} and {@link SKIP_TTL} seconds; a line whose key is gone
+ * reports `lost`, never `seen`.
  *
  * Pure: state in, state out, randomness and time passed in. The caller
  * stores the new state before the line leaves, keeps the line for retries
@@ -38,25 +45,28 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
-import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js';
-import { xwingDecapsulate, xwingKeypairFromSeed } from './xwing';
 
 const VERSION = 1;
 const ID = 8;
-const XW_CT = 1120;
 const EK = 1184;
 const KEM_CT = 1088;
 /** what follows a header's counters: nothing, the handshake, an ML-KEM key, or an answer to one */
 const KIND = { none: 0, init: 1, ek: 2, ct: 3 } as const;
-const KIND_BYTES = [0, 4 + XW_CT, EK, ID + KEM_CT];
+const KIND_BYTES = [0, 4, EK, ID + KEM_CT];
 /** sessions kept per room: the one in use and the two before it */
 const KEEP_SESSIONS = 3;
 /** handshake ids remembered, so a replayed one is refused after its session is gone */
-const KEEP_IDS = 32;
+const KEEP_IDS = 256;
 /** one-time keys kept for lines that arrive out of order, across all sessions */
 export const MAX_SKIPPED = 1000;
-/** the most lines one chain may jump ahead */
-const MAX_SKIP = 1000;
+/** how long such a key is kept: the relay's 48 h and a week of saying lines again */
+export const SKIP_TTL = 9 * 24 * 3600;
+/** the most lines one chain may jump ahead (only the last MAX_SKIPPED keep a key) */
+const MAX_ADVANCE = 100_000;
+/** clocks differ: how far a handshake may be dated ahead, or before a floor */
+const SKEW = 600;
+/** a handshake this much older than the newest is from a room history long gone */
+const RETENTION = 49 * 3600;
 
 const enc = new TextEncoder();
 const label = (s: string) => enc.encode(s);
@@ -78,10 +88,6 @@ export interface RatchetStatics {
   myKa: Uint8Array;
   /** their relationship X25519 public key */
   peerKa: Uint8Array;
-  /** my relationship X-Wing seed, to open a handshake to me */
-  myXwingSeed: Uint8Array;
-  /** their relationship X-Wing public key */
-  peerXwing: Uint8Array;
   /** both identities, the same bytes on both sides (the caller orders them) */
   bind: Uint8Array;
 }
@@ -104,6 +110,7 @@ interface Session {
   id: string;
   t: number;
   rk: string;
+  /** my ratchet private key; '' while it is still my long-lived key (never stored) */
   dhs: string;
   dhsPub: string;
   dhr: string;
@@ -120,15 +127,28 @@ interface Session {
 }
 
 export interface RatchetState {
-  v: 1;
+  v: 2;
+  /** handshakes dated before this (seconds, less SKEW) are refused: set by a restored device */
+  floor: number;
+  /** the one you send on first, then the ones still opened */
   sessions: Session[];
   /** handshake ids seen, newest first */
   ids: string[];
-  /** `${session}:${dh}:${n}` -> one-time key, oldest first */
-  skipped: [string, string][];
+  /** `${session}:${dh}:${n}` -> one-time key, kept at (seconds); oldest first */
+  skipped: [string, string, number][];
+  /** `${session}:${dh}` -> the highest line whose key was let go */
+  gone: Record<string, number>;
 }
 
-export const emptyRatchet = (): RatchetState => ({ v: 1, sessions: [], ids: [], skipped: [] });
+/** a new state; a device restored from a backup passes now, so old handshakes stay dead */
+export const emptyRatchet = (floor = 0): RatchetState => ({
+  v: 2,
+  floor,
+  sessions: [],
+  ids: [],
+  skipped: [],
+  gone: {},
+});
 
 const kdfRoot = (rk: Uint8Array, ikm: Uint8Array) => {
   const out = hkdf(sha256, ikm, rk, label('zafu-ratchet-v1'), 64);
@@ -142,20 +162,45 @@ const aead = (mk: Uint8Array, head: Uint8Array) => {
   return chacha20poly1305(kn.slice(0, 32), kn.slice(32), head);
 };
 
-/** the session both sides send on: the newest handshake, ties to the lower id */
-const active = (s: RatchetState): Session | undefined =>
-  [...s.sessions].sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1))[0];
-
-const keep = (s: RatchetState, sess: Session): RatchetState => {
+/** keep a session: first when it was just made or taken here, else where it was */
+const keep = (s: RatchetState, sess: Session, first = false): RatchetState => {
+  const i = s.sessions.findIndex(x => x.id === sess.id);
   const others = s.sessions.filter(x => x.id !== sess.id);
-  const sessions = [sess, ...others].sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1));
+  const sessions =
+    first || i < 0 ? [sess, ...others] : [...others.slice(0, i), sess, ...others.slice(i)];
   const kept = sessions.slice(0, KEEP_SESSIONS);
-  const live = new Set(kept.map(x => x.id));
+  const live = (k: string) => kept.some(x => x.id === k.slice(0, ID * 2));
   return {
     ...s,
     sessions: kept,
-    skipped: s.skipped.filter(([k]) => live.has(k.slice(0, ID * 2))),
+    skipped: s.skipped.filter(([k]) => live(k)),
+    gone: Object.fromEntries(Object.entries(s.gone).filter(([k]) => live(k))),
   };
+};
+
+/** let keys go: past the cap or the age; each chain remembers the highest it let go */
+const letGo = (s: RatchetState, skipped: [string, string, number][], now: number) => {
+  const young = skipped.filter(([, , at]) => now - at <= SKIP_TTL);
+  const kept = young.slice(-MAX_SKIPPED);
+  const gone = { ...s.gone };
+  const kept_ = new Set(kept.map(([k]) => k));
+  for (const [k] of skipped) {
+    if (!kept_.has(k)) {
+      const at = k.lastIndexOf(':');
+      const chain = k.slice(0, at);
+      gone[chain] = Math.max(gone[chain] ?? -1, Number(k.slice(at + 1)));
+    }
+  }
+  return { ...s, skipped: kept, gone };
+};
+
+const isEk = (ek: Uint8Array) => {
+  try {
+    ml_kem768.encapsulate(ek, new Uint8Array(32));
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 const remember = (s: RatchetState, id: string): RatchetState =>
@@ -165,13 +210,9 @@ const remember = (s: RatchetState, id: string): RatchetState =>
 const handshake = (st: RatchetStatics, deps: RatchetDeps): Sending => {
   const eSk = deps.rand(32);
   const ePub = x25519.getPublicKey(eSk);
-  const { cipherText, sharedSecret } = ml_kem768_x25519.encapsulate(
-    st.peerXwing,
-    deps.rand(ml_kem768_x25519.lengths.msgRand ?? 32),
-  );
-  const t = deps.now();
-  const init = concatBytes(u32(t), cipherText);
-  const sk = sessionKey(st, x25519.getSharedSecret(eSk, st.peerKa), sharedSecret, ePub, init);
+  const t = Math.floor(deps.now());
+  const init = u32(t);
+  const sk = sessionKey(st, x25519.getSharedSecret(eSk, st.peerKa), ePub, init);
   const { rk, ck } = kdfRoot(sk, x25519.getSharedSecret(eSk, st.peerKa));
   const id = idOf(concatBytes(ePub, init));
   return {
@@ -193,17 +234,12 @@ const handshake = (st: RatchetStatics, deps: RatchetDeps): Sending => {
   };
 };
 
-const sessionKey = (
-  st: RatchetStatics,
-  dh: Uint8Array,
-  ss: Uint8Array,
-  ePub: Uint8Array,
-  init: Uint8Array,
-) =>
+/** the session key: the room, the ephemeral, and both long-lived private halves */
+const sessionKey = (st: RatchetStatics, dhE: Uint8Array, ePub: Uint8Array, init: Uint8Array) =>
   hkdf(
     sha256,
-    concatBytes(st.root, dh, ss),
-    label('zafu-session-v1'),
+    concatBytes(st.root, dhE, x25519.getSharedSecret(st.myKa, st.peerKa)),
+    label('zafu-session-v2'),
     concatBytes(lp(st.bind), ePub, init),
     32,
   );
@@ -279,7 +315,7 @@ export const sealLine = (
   plaintext: Uint8Array,
   deps: RatchetDeps,
 ): { state: RatchetState; wire: Uint8Array; session: string } => {
-  const current = active(state);
+  const current = state.sessions[0];
   const sess = current ? sendingOf(current, deps) : handshake(st, deps);
   const { send } = sess;
   const ck = hexToBytes(send.ck);
@@ -290,7 +326,8 @@ export const sealLine = (
     send: { ...send, ck: bytesToHex(nextCk(ck)), n: send.n + 1 },
     sent: send.n + 1,
   };
-  return { state: keep(remember(state, sess.id), next), wire, session: sess.id };
+  const s = letGo(remember(state, sess.id), state.skipped, Math.floor(deps.now()));
+  return { state: keep(s, next, !current), wire, session: sess.id };
 };
 
 interface Parsed {
@@ -335,103 +372,109 @@ const parse = (wire: Uint8Array): Parsed | undefined => {
 };
 
 export type OpenResult =
-  | { ok: true; state: RatchetState; plaintext: Uint8Array; session: string }
-  /** a line already opened (a re-read), or from a session or chain long gone */
-  | { ok: false; why: 'seen' | 'unknown' | 'refused' | 'broken' };
+  /** `started`: this line began a session they made; answer it, so their first chain turns */
+  | { ok: true; state: RatchetState; plaintext: Uint8Array; session: string; started: boolean }
+  /**
+   * seen: already opened (a re-read, or the same bytes again); lost: its key was let go;
+   * unknown: a session this state never had; stale: a handshake too old to take;
+   * refused or broken: not a line this room can open
+   */
+  | { ok: false; why: 'seen' | 'lost' | 'unknown' | 'stale' | 'refused' | 'broken' };
 
-/** take a session as the one they started, when the handshake is new and newer than ours */
+/** take a session they started, when its handshake is one this state may take */
 const accept = (
   s: RatchetState,
   st: RatchetStatics,
   p: Parsed,
-): Session | 'refused' | 'unknown' => {
+  now: number,
+): Session | 'unknown' | 'stale' | 'refused' => {
   if (!p.init) {
     return 'unknown';
   }
   const t = readU32(p.init, 0);
   const id = idOf(concatBytes(hexToBytes(p.dh), p.init));
-  const newest = active(s);
-  if (id !== p.id || s.ids.includes(id) || (newest && t < newest.t)) {
+  const newest = Math.max(0, ...s.sessions.map(x => x.t));
+  if (id !== p.id || t > now + SKEW) {
     return 'refused';
   }
-  let ss: Uint8Array;
-  try {
-    ss = xwingDecapsulate(p.init.slice(4), xwingKeypairFromSeed(st.myXwingSeed).secretKey);
-  } catch {
-    return 'refused';
+  if (s.ids.includes(id) || t + SKEW < s.floor || t + RETENTION < newest) {
+    return 'stale';
   }
   const ePub = hexToBytes(p.dh);
-  const dh = x25519.getSharedSecret(st.myKa, ePub);
   return {
     id,
     t,
-    rk: bytesToHex(sessionKey(st, dh, ss, ePub, p.init)),
-    dhs: bytesToHex(st.myKa),
+    rk: bytesToHex(sessionKey(st, x25519.getSharedSecret(st.myKa, ePub), ePub, p.init)),
+    dhs: '',
     dhsPub: bytesToHex(x25519.getPublicKey(st.myKa)),
     dhr: bytesToHex(st.peerKa),
     sent: 0,
   };
 };
 
+/** move a receiving chain to `until`, keeping keys for the lines skipped (the last few) */
 const skipTo = (
   sess: Session,
-  skipped: [string, string][],
+  skipped: [string, string, number][],
   until: number,
-): { sess: Session; skipped: [string, string][] } | undefined => {
-  if (!sess.recv) {
+  now: number,
+): { sess: Session; skipped: [string, string, number][] } | undefined => {
+  if (!sess.recv || until <= sess.recv.n) {
     return { sess, skipped };
   }
-  if (until - sess.recv.n > MAX_SKIP) {
+  if (until - sess.recv.n > MAX_ADVANCE) {
     return undefined;
   }
   let ck = hexToBytes(sess.recv.ck);
   const out = [...skipped];
   for (let n = sess.recv.n; n < until; n++) {
-    out.push([`${sess.id}:${sess.dhr}:${n}`, bytesToHex(msgKey(ck))]);
+    // only the last MAX_SKIPPED can be kept; the rest are let go (and known as lost) by letGo
+    out.push([`${sess.id}:${sess.dhr}:${n}`, bytesToHex(msgKey(ck)), now]);
     ck = nextCk(ck);
   }
-  return {
-    sess: { ...sess, recv: { ck: bytesToHex(ck), n: Math.max(until, sess.recv.n) } },
-    skipped: out.slice(-MAX_SKIPPED),
-  };
+  return { sess: { ...sess, recv: { ck: bytesToHex(ck), n: until } }, skipped: out };
 };
 
+const lostOrSeen = (s: RatchetState, sess: Session, dh: string, n: number) =>
+  n <= (s.gone[`${sess.id}:${dh}`] ?? -1) ? 'lost' : 'seen';
+
 /** open a line of theirs; nothing changes unless it opens */
-export const openLine = (state: RatchetState, st: RatchetStatics, wire: Uint8Array): OpenResult => {
+export const openLine = (
+  state: RatchetState,
+  st: RatchetStatics,
+  wire: Uint8Array,
+  now: number,
+): OpenResult => {
   const p = parse(wire);
   if (!p) {
     return { ok: false, why: 'broken' };
   }
-  let s = state;
-  let sess = s.sessions.find(x => x.id === p.id);
-  if (!sess) {
-    const taken = accept(s, st, p);
+  try {
+    let s = state;
+    const had = s.sessions.find(x => x.id === p.id);
+    const taken = had ?? accept(s, st, p, now);
     if (typeof taken === 'string') {
       return { ok: false, why: taken };
     }
-    sess = taken;
-  }
-  const key = `${sess.id}:${p.dh}:${p.n}`;
-  const kept = s.skipped.find(([k]) => k === key);
-  try {
+    let sess = taken;
+    const key = `${sess.id}:${p.dh}:${p.n}`;
+    const kept = s.skipped.find(([k]) => k === key);
     if (kept) {
       const plaintext = aead(hexToBytes(kept[1]), p.head).decrypt(p.body);
       s = { ...s, skipped: s.skipped.filter(([k]) => k !== key) };
-      return { ok: true, state: keep(s, sess), plaintext, session: sess.id };
+      return { ok: true, state: keep(s, sess), plaintext, session: sess.id, started: false };
+    }
+    if (sess.past?.includes(p.dh)) {
+      return { ok: false, why: lostOrSeen(s, sess, p.dh, p.n) };
     }
     let skipped = s.skipped;
-    if (sess.past?.includes(p.dh)) {
-      return { ok: false, why: 'seen' };
-    }
     if (p.dh !== sess.dhr || !sess.recv) {
       // their new chain: close the one before, step the root (with the ML-KEM answer, if any)
-      if (sess.recv) {
-        const closed = skipTo(sess, skipped, p.pn);
-        if (!closed) {
-          return { ok: false, why: 'refused' };
-        }
-        ({ sess, skipped } = closed);
+      const closed = skipTo(sess, skipped, p.pn, now);
+      if (!closed) {
+        return { ok: false, why: 'refused' };
       }
+      ({ sess, skipped } = closed);
       let ss = new Uint8Array(0);
       let myEk = sess.myEk;
       if (p.ct) {
@@ -441,41 +484,44 @@ export const openLine = (state: RatchetState, st: RatchetStatics, wire: Uint8Arr
         ss = ml_kem768.decapsulate(p.ct.ct, hexToBytes(myEk.dk));
         myEk = undefined;
       }
-      const dh = x25519.getSharedSecret(hexToBytes(sess.dhs), hexToBytes(p.dh));
+      const dhs = sess.dhs ? hexToBytes(sess.dhs) : st.myKa;
+      const dh = x25519.getSharedSecret(dhs, hexToBytes(p.dh));
       const { rk, ck } = kdfRoot(hexToBytes(sess.rk), concatBytes(dh, ss));
       sess = {
         ...sess,
         rk: bytesToHex(rk),
         dhr: p.dh,
-        past: [sess.dhr, ...(sess.past ?? [])].slice(0, 8),
+        past: sess.recv ? [sess.dhr, ...(sess.past ?? [])].slice(0, 8) : sess.past,
         recv: { ck: bytesToHex(ck), n: 0 },
         send: undefined,
         myEk,
       };
     } else if (p.n < sess.recv.n) {
-      return { ok: false, why: 'seen' };
+      return { ok: false, why: lostOrSeen(s, sess, p.dh, p.n) };
     }
-    const ahead = skipTo(sess, skipped, p.n);
-    if (!ahead) {
+    const ahead = skipTo(sess, skipped, p.n, now);
+    if (!ahead?.sess.recv) {
       return { ok: false, why: 'refused' };
     }
     ({ sess, skipped } = ahead);
-    if (!sess.recv) {
-      return { ok: false, why: 'broken' };
-    }
-    const ck = hexToBytes(sess.recv.ck);
+    const ck = hexToBytes(ahead.sess.recv.ck);
     const plaintext = aead(msgKey(ck), p.head).decrypt(p.body);
+    // their key, once, and only a well-formed one: a bad key never wedges this side's sending
+    const ek = p.ek && idOf(p.ek) !== sess.answered && isEk(p.ek) ? p.ek : undefined;
     sess = {
       ...sess,
       recv: { ck: bytesToHex(nextCk(ck)), n: p.n + 1 },
-      ...(p.ek && idOf(p.ek) !== sess.answered ? { theirEk: bytesToHex(p.ek) } : {}),
+      ...(ek ? { theirEk: bytesToHex(ek) } : {}),
     };
-    s = remember({ ...s, skipped }, sess.id);
-    return { ok: true, state: keep(s, sess), plaintext, session: sess.id };
+    s = letGo(remember(s, sess.id), skipped, now);
+    return {
+      ok: true,
+      state: keep(s, sess, !had),
+      plaintext,
+      session: sess.id,
+      started: !had,
+    };
   } catch {
     return { ok: false, why: 'broken' };
   }
 };
-
-/** a session exists that both of us can send on */
-export const hasSession = (state: RatchetState): boolean => state.sessions.length > 0;

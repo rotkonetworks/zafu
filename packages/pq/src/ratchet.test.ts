@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { x25519 } from '@noble/curves/ed25519';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
-import { xwingPublicKeyFromSeed } from './xwing';
 import {
   emptyRatchet,
   openLine,
@@ -37,7 +36,6 @@ interface Side {
 const pair = (tag = 'p', t0 = 1_800_000_000) => {
   const r = stream(tag);
   const ka = [r(32), r(32)] as const;
-  const xw = [r(32), r(32)] as const;
   const root = r(32);
   const bind = enc.encode(`${tag}-identities`);
   const clock = { t: t0 };
@@ -46,8 +44,6 @@ const pair = (tag = 'p', t0 = 1_800_000_000) => {
       root,
       myKa: ka[i],
       peerKa: x25519.getPublicKey(ka[1 - i]!),
-      myXwingSeed: xw[i],
-      peerXwing: xwingPublicKeyFromSeed(xw[1 - i]!),
       bind,
     },
     s: emptyRatchet(),
@@ -62,7 +58,7 @@ const seal = (x: Side, text: string) => {
   return out.wire;
 };
 const open = (x: Side, wire: Uint8Array) => {
-  const out = openLine(x.s, x.st, wire);
+  const out = openLine(x.s, x.st, wire, x.deps.now());
   if (out.ok) {
     x.s = out.state;
     return dec.decode(out.plaintext);
@@ -149,10 +145,10 @@ describe('pair-room session ratchet', () => {
     expect(open(b, first)).toBe('first');
     clock.t += 3600;
     // b restores: it starts again, newer
-    const restored = { ...b, s: emptyRatchet() };
+    const restored = { ...b, s: emptyRatchet(clock.t) };
     expect(open(a, seal(restored, 'after restore'))).toBe('after restore');
     // the old handshake, replayed to the restored side, does not take
-    expect(open(restored, first)).toBe('refused');
+    expect(open(restored, first)).toBe('stale');
     // and the same new handshake twice is seen, not a second session
     expect(restored.s.sessions).toHaveLength(1);
   });
@@ -163,7 +159,7 @@ describe('pair-room session ratchet', () => {
     open(a, seal(b, 'reply'));
     const unread = seal(a, 'sent while b was away');
     clock.t += 60;
-    b.s = emptyRatchet();
+    b.s = emptyRatchet(clock.t);
     expect(open(b, unread)).toBe('unknown');
     expect(open(a, seal(b, 'back again'))).toBe('back again');
     const next = seal(a, 'on the new one');
@@ -171,7 +167,7 @@ describe('pair-room session ratchet', () => {
     expect(a.s.sessions[0]!.id).toBe(b.s.sessions[0]!.id);
   });
 
-  it('two handshakes at once: both settle on one session and nothing is lost', () => {
+  it('two handshakes at once: nothing is lost, and both keep talking', () => {
     const { a, b } = pair();
     const fromA = seal(a, 'a first');
     const fromB = seal(b, 'b first');
@@ -181,9 +177,6 @@ describe('pair-room session ratchet', () => {
     const b2 = seal(b, 'b second');
     expect(open(b, a2)).toBe('a second');
     expect(open(a, b2)).toBe('b second');
-    const pick = (s: RatchetState) =>
-      [...s.sessions].sort((x, y) => y.t - x.t || (x.id < y.id ? -1 : 1))[0]!.id;
-    expect(pick(a.s)).toBe(pick(b.s));
     for (let i = 0; i < 3; i++) {
       expect(open(b, seal(a, `a${i}`))).toBe(`a${i}`);
       expect(open(a, seal(b, `b${i}`))).toBe(`b${i}`);
@@ -219,7 +212,7 @@ describe('pair-room session ratchet', () => {
     };
     expect(run()).toBe(run());
     expect(run()).toMatchInlineSnapshot(
-      `"07d70cac3fad8ae7491fa4a18bd1bbdc47fef37436b169a0036c3356dfd6f941"`,
+      `"bccc0fb78d0cd6313d8279553141147a7626fad72a1411e60f88af07d0ee1903"`,
     );
   });
 });
