@@ -129,11 +129,22 @@ const ROOM_BOUND_VERSION = 0x04;
 /** domain tag in front of a 0x04 record's signed bytes */
 const RECORD_SIG_DOMAIN = 'zirc-record-v4';
 
+/**
+ * Record version with a signature of its own length: 0x04's layout and
+ * context, then `u16 length ‖ signature` (a post-quantum identity's, e.g.
+ * ed25519 ‖ falconed, 794 bytes), under its own domain tag. Written only by an
+ * identity that offers `signLong`; presence keeps 0x04.
+ */
+const ROOM_LONG_SIG_VERSION = 0x05;
+const RECORD_SIG_DOMAIN_LONG = 'zirc-record-v5';
+/** the most a long signature may take, and what a long record budgets for it */
+export const MAX_LONG_SIG_BYTES = 800;
+
 /** a record's `ts` may sit this many windows either side of the one it is in */
 const TS_WINDOW_SKEW = 1;
 
 /** versions a reader will open, newest first. */
-const ROOM_READ_VERSIONS: readonly number[] = [0x04, 0x03, 0x02, 0x01];
+const ROOM_READ_VERSIONS: readonly number[] = [0x05, 0x04, 0x03, 0x02, 0x01];
 
 /** the first version that carries a recipient field. */
 const RECIPIENT_FIELD_VERSION = 0x02;
@@ -289,8 +300,20 @@ export interface RoomIdentity {
   readonly name?: string;
   /** sign bytes, hex signature back. */
   sign(data: Uint8Array): Promise<string>;
-  /** verify a signature against a pubkey. */
+  /** verify a signature against a pubkey (short, or long from a 0x05 record). */
   verify(data: Uint8Array, sig: string, pubkey: string): Promise<boolean>;
+  /**
+   * A post-quantum signature, hex, at most {@link MAX_LONG_SIG_BYTES}: with it
+   * this member's messages go out as 0x05 records. Offer it only where every
+   * reader opens 0x05.
+   */
+  signLong?(data: Uint8Array): Promise<string>;
+  /**
+   * The author signs long now (their key is pinned to a post-quantum one): a
+   * message record of theirs with a short signature is refused, so a forged
+   * classical key cannot speak for them. Presence is not asked.
+   */
+  requiresLong?(author: string): boolean;
 }
 
 export interface RoomConfig {
@@ -749,7 +772,12 @@ const signedMessage = (
   ctx: { appScopeHash: Uint8Array; shardHash: Uint8Array },
 ): Uint8Array =>
   version >= ROOM_BOUND_VERSION
-    ? concat([lpText(RECORD_SIG_DOMAIN), ctx.appScopeHash, ctx.shardHash, record])
+    ? concat([
+        lpText(version >= ROOM_LONG_SIG_VERSION ? RECORD_SIG_DOMAIN_LONG : RECORD_SIG_DOMAIN),
+        ctx.appScopeHash,
+        ctx.shardHash,
+        record,
+      ])
     : record;
 
 /**
@@ -781,7 +809,7 @@ export const maxBodyBytes = (
     },
     version,
   ).length +
-    SIG_HEX / 2);
+    (version >= ROOM_LONG_SIG_VERSION ? 2 + MAX_LONG_SIG_BYTES : SIG_HEX / 2));
 
 /** the room, as seen by one member. */
 export class Room {
@@ -960,7 +988,9 @@ export class Room {
     const name = opts.name ?? this.identity.name ?? this.identity.pubkey.slice(0, 8);
     const to = opts.to ?? '';
     const bytes = enc.encode(body);
-    const room = maxBodyBytes(name, to, ROOM_VERSION, this.plaintextBytes);
+    const long = this.identity.signLong;
+    const version = long ? ROOM_LONG_SIG_VERSION : ROOM_VERSION;
+    const room = maxBodyBytes(name, to, version, this.plaintextBytes);
     if (bytes.length > room) {
       throw new Error(`room: message is ${bytes.length} bytes, the limit is ${room}`);
     }
@@ -969,17 +999,27 @@ export class Room {
     const prev = opts.prev ?? (seq === 1 ? '' : this.head);
     const ts = this.now();
     const rec = { kind, ts, seq, prev, author: this.identity.pubkey, to, name, body };
-    const record = recordBytes(rec, ROOM_VERSION, epoch);
-    const signed = signedMessage(record, ROOM_VERSION, { appScopeHash, shardHash });
-    const sig = await this.identity.sign(signed);
-    if (sig.length !== SIG_HEX) {
+    const record = recordBytes(rec, version, epoch);
+    const signed = signedMessage(record, version, { appScopeHash, shardHash });
+    const sig = long ? await long.call(this.identity, signed) : await this.identity.sign(signed);
+    const sigBytes = fromHex(sig);
+    if (
+      long
+        ? sig.length % 2 !== 0 || sigBytes.length === 0 || sigBytes.length > MAX_LONG_SIG_BYTES
+        : sig.length !== SIG_HEX
+    ) {
       throw new Error('room: identity returned a malformed signature');
     }
 
-    const hash = toHex(await sha256(concat([signed, fromHex(sig)])));
-    const sigBytes = fromHex(sig);
+    const hash = toHex(await sha256(concat([signed, sigBytes])));
     const plaintext = new Uint8Array(this.plaintextBytes);
-    plaintext.set(concat([record, sigBytes]));
+    plaintext.set(
+      concat([
+        record,
+        ...(long ? [Uint8Array.of(sigBytes.length >> 8, sigBytes.length & 0xff)] : []),
+        sigBytes,
+      ]),
+    );
     // the remaining bytes are the pad; zeroes are inside the AEAD, so they leak
     // nothing an attacker can use, and the size is constant either way.
 
@@ -1416,7 +1456,10 @@ export class Room {
       if (typeof body === 'string') {
         return body;
       }
-      const { sigAt, ...fields } = body;
+      const { sigAt, sigLen, ...fields } = body;
+      if (body.version < ROOM_LONG_SIG_VERSION && this.identity.requiresLong?.(fields.author)) {
+        return 'short signature from a post-quantum author';
+      }
       // a direct message has to be addressed to this member: the key already
       // enforces it, and this makes the record say so too.
       if (kind === 'dm' && fields.to !== this.identity.pubkey) {
@@ -1436,7 +1479,7 @@ export class Room {
         body.version,
         ctx,
       );
-      const sig = toHex(plain.subarray(sigAt, sigAt + SIG_HEX / 2));
+      const sig = toHex(plain.subarray(sigAt, sigAt + sigLen));
       if (!(await this.identity.verify(signed, sig, fields.author))) {
         return 'bad signature';
       }
@@ -1485,7 +1528,7 @@ export class Room {
       fan.version,
       ctx,
     );
-    const sig = toHex(plain.subarray(fan.sigAt, fan.sigAt + SIG_HEX / 2));
+    const sig = toHex(plain.subarray(fan.sigAt, fan.sigAt + fan.sigLen));
     return (await this.identity.verify(signed, sig, fan.author)) ? fan : 'bad signature';
   }
 
@@ -1517,6 +1560,8 @@ interface DecodedFields {
   body: string;
   /** where this record's signature starts (length-prefixed fields end here). */
   sigAt: number;
+  /** the signature's length: 64, or what a 0x05 record says */
+  sigLen: number;
 }
 
 const u32From = (b: Uint8Array, at: number): number =>
@@ -1545,7 +1590,12 @@ const lpFrom = (b: Uint8Array, at: number): { text: string; next: number } | nul
  * (the signature rides inside the sealed plaintext), 0 for a presence record
  * (its author is already authenticated by the AEAD's tag and the tag's owner).
  */
-function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): DecodedFields | string {
+function decodeRecord(
+  plain: Uint8Array,
+  kind: RoomKind,
+  sigBytesIn: number,
+): DecodedFields | string {
+  let sigBytes = sigBytesIn;
   const version = plain[0] ?? 0;
   if (!ROOM_READ_VERSIONS.includes(version)) {
     return `unsupported record version ${version}`;
@@ -1592,7 +1642,18 @@ function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): Deco
   if (!body) {
     return 'malformed body field';
   }
-  const sigAt = body.next;
+  // a 0x05 record says how long its signature is
+  let sigAt = body.next;
+  if (version >= ROOM_LONG_SIG_VERSION) {
+    if (sigAt + 2 > plain.length) {
+      return 'record too short for its signature';
+    }
+    sigBytes = ((plain[sigAt] ?? 0) << 8) | (plain[sigAt + 1] ?? 0);
+    sigAt += 2;
+    if (sigBytes === 0 || sigBytes > MAX_LONG_SIG_BYTES) {
+      return 'malformed signature length';
+    }
+  }
   if (sigAt + sigBytes > plain.length) {
     return 'record too short for its signature';
   }
@@ -1614,6 +1675,7 @@ function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): Deco
     name: name.text,
     body: body.text,
     sigAt,
+    sigLen: sigBytes,
   };
 }
 

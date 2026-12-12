@@ -73,6 +73,7 @@ import { PAIR_SCOPE } from './pairs';
 import { GROUP_ROOM_PLAINTEXT_BYTES } from '@zafu/zirc/room';
 import { createPairs, pairRoomOf } from './pairs';
 import { identityOf } from './keys';
+import { roomPqOf } from './room-pq';
 import { pairId } from './protocol';
 import type { Contact } from '../state/contacts';
 import type { PeopleRoom, Thread } from './vault';
@@ -163,7 +164,10 @@ const person = (
       readThreads: async () => structuredClone(threads),
       writeThreads: async t => ((threads = structuredClone(t)), true),
       walletId: async () => walletId,
-      identity: async room => identityOf(await relKeys(walletId, room.signer.gen, room.signer.j!)),
+      identity: async room => {
+        const k = await relKeys(walletId, room.signer.gen, room.signer.j!);
+        return identityOf(k, roomPqOf(room, k));
+      },
       gate: async () => 'on',
       transport,
       status: () => undefined,
