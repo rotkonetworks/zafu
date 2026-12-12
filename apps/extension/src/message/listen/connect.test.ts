@@ -18,8 +18,14 @@ const person = (origin = APP, mike?: string) => {
   return {
     pubkey: bytesToHex(ed25519.getPublicKey(sk)),
     ka,
-    ka_sig: mike ? sig(CONNECT_KA_MIKE_SUITE, ka + mike) : sig(CONNECT_KA_SUITE, ka),
-    ...(mike ? { mike, mike_sig: sig(CONNECT_MIKE_SUITE, mike) } : {}),
+    ka_sig: sig(CONNECT_KA_SUITE, ka),
+    ...(mike
+      ? {
+          mike,
+          mike_sig: sig(CONNECT_MIKE_SUITE, mike),
+          ka_mike_sig: sig(CONNECT_KA_MIKE_SUITE, ka + mike),
+        }
+      : {}),
   };
 };
 
@@ -60,7 +66,25 @@ describe('zafu_connect', () => {
     // swapped, unsigned, or half there: the whole peer is refused, never quietly X25519
     expect(verifiedPeer(APP, { ...p, mike: 'cd'.repeat(96) })).toBeUndefined();
     expect(verifiedPeer(APP, { ...p, mike_sig: undefined })).toBeUndefined();
+    expect(verifiedPeer(APP, { ...p, ka_mike_sig: undefined })).toBeUndefined();
     expect(verifiedPeer(APP, { ...p, mike: 'ab'.repeat(80) })).toBeUndefined();
+    // another person's MIKE key, signed by them, beside this ka: refused
+    const other = person(APP, 'ef'.repeat(96));
+    expect(verifiedPeer(APP, { ...p, mike: other.mike, mike_sig: other.mike_sig })).toBeUndefined();
+  });
+
+  it('an older zafu reads a new peer: ka_sig covers ka alone', () => {
+    const p = person(APP, 'ab'.repeat(96));
+    // what a zafu from before MIKE checks, and all it passes on
+    const { pubkey, ka, ka_sig } = p;
+    expect(
+      ed25519.verify(
+        ka_sig,
+        pqKeyAuthMessage(CONNECT_KA_SUITE, APP, 0, Buffer.from(ka, 'hex')),
+        pubkey,
+      ),
+    ).toBe(true);
+    expect(verifiedPeer(APP, { pubkey, ka, ka_sig })).toEqual({ pubkey, ka, ka_sig });
   });
 
   it('refuses a swapped KA key, and a key signed for another site', () => {

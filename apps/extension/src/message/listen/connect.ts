@@ -53,7 +53,7 @@ const HEX96 = /^[0-9a-f]{192}$/;
  * not verify refuses the whole peer, never quietly drops to X25519.
  */
 export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | undefined => {
-  const { pubkey, ka, ka_sig, mike, mike_sig } = (p ?? {}) as Partial<
+  const { pubkey, ka, ka_sig, mike, mike_sig, ka_mike_sig } = (p ?? {}) as Partial<
     Record<keyof ZafuConnectPeer, unknown>
   >;
   if (typeof pubkey !== 'string' || typeof ka !== 'string' || typeof ka_sig !== 'string') {
@@ -66,19 +66,33 @@ export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | unde
   const signed = (suite: string, key: string, sig: string) =>
     ed25519.verify(sig, pqKeyAuthMessage(suite, origin, 0, hexToBytes(key)), peer.pubkey);
   try {
-    if (mike === undefined && mike_sig === undefined) {
-      // a ka_sig made over ka ‖ mike fails here: the app dropped the MIKE key
-      return signed(CONNECT_KA_SUITE, peer.ka, peer.ka_sig) ? peer : undefined;
-    }
-    if (typeof mike !== 'string' || typeof mike_sig !== 'string') {
+    // ka_sig covers ka alone, as every zafu signs and reads it
+    if (!signed(CONNECT_KA_SUITE, peer.ka, peer.ka_sig)) {
       return undefined;
     }
-    const pq = { mike: mike.toLowerCase(), mike_sig: mike_sig.toLowerCase() };
-    if (!HEX96.test(pq.mike) || !HEX64.test(pq.mike_sig)) {
+    if (mike === undefined && mike_sig === undefined && ka_mike_sig === undefined) {
+      // no MIKE key: an older zafu, or one with post-quantum contacts off. (An app could
+      // drop all three: the room then starts on X25519 and moves to X-Wing inside, where
+      // no app is.)
+      return peer;
+    }
+    if (
+      typeof mike !== 'string' ||
+      typeof mike_sig !== 'string' ||
+      typeof ka_mike_sig !== 'string'
+    ) {
       return undefined;
     }
-    return signed(CONNECT_KA_MIKE_SUITE, peer.ka + pq.mike, peer.ka_sig) &&
-      signed(CONNECT_MIKE_SUITE, pq.mike, pq.mike_sig)
+    const pq = {
+      mike: mike.toLowerCase(),
+      mike_sig: mike_sig.toLowerCase(),
+      ka_mike_sig: ka_mike_sig.toLowerCase(),
+    };
+    if (!HEX96.test(pq.mike) || !HEX64.test(pq.mike_sig) || !HEX64.test(pq.ka_mike_sig)) {
+      return undefined;
+    }
+    return signed(CONNECT_MIKE_SUITE, pq.mike, pq.mike_sig) &&
+      signed(CONNECT_KA_MIKE_SUITE, peer.ka + pq.mike, pq.ka_mike_sig)
       ? { ...peer, ...pq }
       : undefined;
   } catch {

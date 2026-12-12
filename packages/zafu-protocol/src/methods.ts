@@ -171,6 +171,12 @@ export type ZafuZidPubkeyResponse =
        */
       mike_sig?: Hex;
       /**
+       * ed25519 signature (hex) by `pubkey` over
+       * `pqKeyAuthMessage(CONNECT_KA_MIKE_SUITE, origin, 0, ka ‖ mike)`: the MIKE key
+       * belongs with this `ka`. Present iff `mike` is.
+       */
+      ka_mike_sig?: Hex;
+      /**
        * the site's falconed key (ed25519 + Falcon-512, 929 bytes), hex: the
        * same key `zafu_sign`'s `pq` signs with. Present while the person has
        * post-quantum contacts on.
@@ -346,15 +352,15 @@ export const siteKeysVouched = (keys: {
 export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';
 
 /**
- * The suite `ka_sig` is made under when a MIKE key is given too: it signs
- * `ka ‖ mike`, so an app that drops `mike` and `mike_sig` leaves a `ka_sig`
- * that no longer verifies, and cannot quietly turn a hybrid room into X25519.
+ * The suite `ka_mike_sig` is made under: it signs `ka ‖ mike`, so a MIKE key
+ * is only ever taken with the `ka` it came with. `ka_sig` itself covers `ka`
+ * alone, so a zafu that predates MIKE still reads it.
  */
 export const CONNECT_KA_MIKE_SUITE = 'x25519+mike-r1-connect-v1';
 
 /**
  * what an app knows about one of its people: their site keys, from their
- * zafu_zid_pubkey. Pass `mike` and `mike_sig` along whenever they came.
+ * zafu_zid_pubkey. Pass `mike`, `mike_sig` and `ka_mike_sig` along whenever they came.
  */
 export interface ZafuConnectPeer {
   pubkey: Hex;
@@ -362,6 +368,7 @@ export interface ZafuConnectPeer {
   ka_sig: Hex;
   mike?: Hex;
   mike_sig?: Hex;
+  ka_mike_sig?: Hex;
 }
 
 /**

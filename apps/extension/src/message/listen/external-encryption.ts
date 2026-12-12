@@ -398,13 +398,13 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         privateKey,
       ),
     );
-    // the key an app introduces two people by (zafu_connect), signed the same way;
-    // with a MIKE key (post-quantum contacts on) ka_sig covers both, so neither
-    // can be dropped by the app that passes them on
+    // the key an app introduces two people by (zafu_connect), signed the same way.
+    // ka_sig covers ka alone, as every zafu reads it; with a MIKE key (post-quantum
+    // contacts on) ka_mike_sig binds the two, so a newer zafu takes MIKE only with its ka
     const ka = deriveZidKaForSite(mnemonic, site.identityName, site.scope);
     ka.seed.fill(0);
     const { pqContactsOn, mikeKey } = await import('../../state/mike');
-    let mike: { mike: string; mike_sig: string } | undefined;
+    let mike: { mike: string; mike_sig: string; ka_mike_sig: string } | undefined;
     if (await pqContactsOn()) {
       const seed = deriveZidMikeSeedForSite(mnemonic, site.identityName, site.scope);
       const key = await mikeKey(seed).finally(() => seed.fill(0));
@@ -416,13 +416,17 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
             privateKey,
           ),
         ),
+        ka_mike_sig: bytesToHex(
+          ed25519.sign(
+            pqKeyAuthMessage(CONNECT_KA_MIKE_SUITE, origin, 0, hexToBytes(ka.publicKey + key)),
+            privateKey,
+          ),
+        ),
       };
     }
     const ka_sig = bytesToHex(
       ed25519.sign(
-        mike
-          ? pqKeyAuthMessage(CONNECT_KA_MIKE_SUITE, origin, 0, hexToBytes(ka.publicKey + mike.mike))
-          : pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, hexToBytes(ka.publicKey)),
+        pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, hexToBytes(ka.publicKey)),
         privateKey,
       ),
     );
