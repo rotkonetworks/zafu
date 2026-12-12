@@ -279,6 +279,13 @@ export const CONNECT_KA_SUITE = 'x25519-connect-v1';
 export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';
 
 /**
+ * The suite `ka_sig` is made under when a MIKE key is given too: it signs
+ * `ka ‖ mike`, so an app that drops `mike` and `mike_sig` leaves a `ka_sig`
+ * that no longer verifies, and cannot quietly turn a hybrid room into X25519.
+ */
+export const CONNECT_KA_MIKE_SUITE = 'x25519+mike-r1-connect-v1';
+
+/**
  * what an app knows about one of its people: their site keys, from their
  * zafu_zid_pubkey. Pass `mike` and `mike_sig` along whenever they came.
  */

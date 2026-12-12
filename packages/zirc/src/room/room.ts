@@ -314,6 +314,12 @@ export interface RoomIdentity {
    * classical key cannot speak for them. Presence is not asked.
    */
   requiresLong?(author: string): boolean;
+  /**
+   * The part of a signature that names its record (hex): what every reader can
+   * check, so a copy re-sealed with another unverifiable tail is the same
+   * record, not a second one in the author's chain. The whole signature when absent.
+   */
+  sigBinding?(sig: string): string;
 }
 
 export interface RoomConfig {
@@ -1011,7 +1017,9 @@ export class Room {
       throw new Error('room: identity returned a malformed signature');
     }
 
-    const hash = toHex(await sha256(concat([signed, sigBytes])));
+    const hash = toHex(
+      await sha256(concat([signed, fromHex(this.identity.sigBinding?.(sig) ?? sig)])),
+    );
     const plaintext = new Uint8Array(this.plaintextBytes);
     plaintext.set(
       concat([
@@ -1457,7 +1465,9 @@ export class Room {
         return body;
       }
       const { sigAt, sigLen, ...fields } = body;
-      if (body.version < ROOM_LONG_SIG_VERSION && this.identity.requiresLong?.(fields.author)) {
+      // what counts is the signature's length, not the version byte: a 0x05 record
+      // can carry a 64-byte signature as well
+      if (sigLen <= SIG_HEX / 2 && this.identity.requiresLong?.(fields.author)) {
         return 'short signature from a post-quantum author';
       }
       // a direct message has to be addressed to this member: the key already
@@ -1484,7 +1494,9 @@ export class Room {
         return 'bad signature';
       }
       return {
-        hash: toHex(await sha256(concat([signed, fromHex(sig)]))),
+        hash: toHex(
+          await sha256(concat([signed, fromHex(this.identity.sigBinding?.(sig) ?? sig)])),
+        ),
         author: body.author,
         name: body.name,
         seq: body.seq,

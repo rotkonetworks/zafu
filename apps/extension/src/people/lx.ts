@@ -73,7 +73,7 @@ import {
 import { encodeWire } from './door';
 import { inviteFor } from './door-run';
 import { memberName, wordName } from './word-name';
-import { groupSign, groupVerify } from './group-pq';
+import { groupSign, groupVerify, readyFor, type PostedAt } from './group-pq';
 import { RETENTION_MS, type PeopleApi, type PeopleService, type RecordHandler } from './service';
 import type { GroupMember, PeopleRoom } from './vault';
 
@@ -85,14 +85,17 @@ export const verify: Verify = (msg, sig, key) => {
   }
 };
 
-/** the signatures in a room's records, by when the record carrying each was posted */
-const postedAtIn = (room: PeopleRoom): ((sig: string) => number | undefined) => {
-  const at = new Map<string, number>();
+/**
+ * The signatures in a room's records: when the record carrying each was
+ * posted (author clock, s) and when this device first kept it (ms)
+ */
+const postedAtIn = (room: PeopleRoom): PostedAt => {
+  const at = new Map<string, { at: number; seen?: number }>();
   for (const m of readMsgs(room.frost?.msgs)) {
     const b = m.body as { sig?: unknown; js?: unknown; os?: unknown };
     for (const s of [b.sig, b.js, b.os]) {
       if (typeof s === 'string' && !at.has(s)) {
-        at.set(s, m.at);
+        at.set(s, { at: m.at, ...(m.seen !== undefined ? { seen: m.seen } : {}) });
       }
     }
   }
@@ -766,6 +769,7 @@ export const createLeaderless = (deps: LxDeps) => {
   const handler =
     (fold: typeof foldFrost): RecordHandler =>
     async (room, records, api) => {
+      await readyFor(room);
       const patch = await fold(room, records);
       if (room.kind !== 'group' || room.group?.gone) {
         return patch;

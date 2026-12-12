@@ -17,6 +17,7 @@ import { hexToBytes } from '@noble/hashes/utils';
 import {
   CONNECT_KA_SUITE,
   CONNECT_MIKE_SUITE,
+  CONNECT_KA_MIKE_SUITE,
   type ZafuConnectPeer,
   type ZafuConnectResponse,
   type ZafuFriendsResponse,
@@ -65,11 +66,9 @@ export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | unde
   const signed = (suite: string, key: string, sig: string) =>
     ed25519.verify(sig, pqKeyAuthMessage(suite, origin, 0, hexToBytes(key)), peer.pubkey);
   try {
-    if (!signed(CONNECT_KA_SUITE, peer.ka, peer.ka_sig)) {
-      return undefined;
-    }
     if (mike === undefined && mike_sig === undefined) {
-      return peer;
+      // a ka_sig made over ka ‖ mike fails here: the app dropped the MIKE key
+      return signed(CONNECT_KA_SUITE, peer.ka, peer.ka_sig) ? peer : undefined;
     }
     if (typeof mike !== 'string' || typeof mike_sig !== 'string') {
       return undefined;
@@ -78,7 +77,10 @@ export const verifiedPeer = (origin: string, p: unknown): ZafuConnectPeer | unde
     if (!HEX96.test(pq.mike) || !HEX64.test(pq.mike_sig)) {
       return undefined;
     }
-    return signed(CONNECT_MIKE_SUITE, pq.mike, pq.mike_sig) ? { ...peer, ...pq } : undefined;
+    return signed(CONNECT_KA_MIKE_SUITE, peer.ka + pq.mike, peer.ka_sig) &&
+      signed(CONNECT_MIKE_SUITE, pq.mike, pq.mike_sig)
+      ? { ...peer, ...pq }
+      : undefined;
   } catch {
     return undefined;
   }

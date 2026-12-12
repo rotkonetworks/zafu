@@ -3,7 +3,7 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { x25519 } from '@noble/curves/ed25519';
 import { bytesToHex } from '@noble/hashes/utils';
 import { pqKeyAuthMessage } from '@zafu/pq';
-import { CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
+import { CONNECT_KA_MIKE_SUITE, CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
 import type { Contact } from '../../state/contacts';
 import { pairId } from '../../people/protocol';
 import { createConnectListener, friendsOf, verifiedPeer, type ConnectDeps } from './connect';
@@ -18,7 +18,7 @@ const person = (origin = APP, mike?: string) => {
   return {
     pubkey: bytesToHex(ed25519.getPublicKey(sk)),
     ka,
-    ka_sig: sig(CONNECT_KA_SUITE, ka),
+    ka_sig: mike ? sig(CONNECT_KA_MIKE_SUITE, ka + mike) : sig(CONNECT_KA_SUITE, ka),
     ...(mike ? { mike, mike_sig: sig(CONNECT_MIKE_SUITE, mike) } : {}),
   };
 };

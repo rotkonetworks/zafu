@@ -92,7 +92,7 @@ const AMOUNT = /^(\d{1,12})(?:\.(\d{1,18}))?$/;
 /** a door code (`7-fern-dusk`), or an older zafu's four-part one, read so the join screen can say so */
 const ROOM_CODE = /^\d{1,3}(?:-[a-z]{2,12}){2,3}$/;
 // a card signed by falconed too runs to ~2.4 KB at most (~3.1 K characters);
-// a QR carries a reference to it instead (`r.` + ~112, card-v2 `cardRefOf`)
+// a QR carries a reference to it instead (`r.` + ~134, card-v2 `cardRefOf`)
 const CARD = /^(?:r\.)?[A-Za-z0-9_-]{16,4000}$/;
 /** a penumbra base denom: `upenumbra`, `transfer/channel-4/uusdc`, ... */
 const DENOM = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,127}$/;

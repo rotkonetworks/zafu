@@ -138,8 +138,12 @@ export interface PeopleRoom {
     pq?: Record<string, string>;
     /** when (author seconds) each pinned key was said: their short signatures count only before */
     pqAt?: Record<string, number>;
-    /** the room (by id) this device announced its own falconed key in */
-    pqSaid?: string;
+    /** when (this device, ms) each pin was learned: grandfathering near the pin needs to have seen it first */
+    pqSeen?: Record<string, number>;
+    /** the room (by id) this device last said its own falconed key in, and when (ms) */
+    pqSaid?: { room: string; at: number };
+    /** members seen with two different falconed keys: pinned to neither */
+    pqConflict?: string[];
   };
   /**
    * a card's room (people/cards): where the answer to a card you showed lands,

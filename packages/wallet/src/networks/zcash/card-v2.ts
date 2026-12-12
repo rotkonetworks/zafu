@@ -291,6 +291,22 @@ const relayOf = (host: string): string | null => {
 /** a signed v2 card, or null when it does not parse or its signature does not hold */
 export const readCardV2 = (bytes: Uint8Array): CardV2 | null => parse(bytes)?.card ?? null;
 
+/**
+ * A card read back from this device's own storage: its inception signature
+ * and shape are checked, its falconed signature is not (it was when the card
+ * was accepted). What a pin is derived from must not vanish while falconed is
+ * still loading, or for good if loading fails.
+ */
+export const readStoredCardV2 = (bytes: Uint8Array): CardV2 | null =>
+  parse(bytes, true)?.card ?? null;
+
+/**
+ * The verifier while post-quantum contacts are on but falconed has not
+ * loaded: no card carrying a falconed key reads, rather than reading on its
+ * inception key alone.
+ */
+export const CARD_PQ_CLOSED: CardPqVerify = () => false;
+
 /** the card's own bytes, without a memo's padding; null unless it reads and verifies */
 export const exactCardV2 = (bytes: Uint8Array): Uint8Array | null => {
   const p = parse(bytes);
@@ -306,6 +322,7 @@ const pqHolds = (
   signed: Uint8Array,
   countAt: number,
   ext: { tag: number; value: Uint8Array }[],
+  stored = false,
 ): boolean => {
   const keys = ext.filter(e => e.tag === CardExt.falconedKey);
   const sigs = ext.filter(e => e.tag === CardExt.falconedSig);
@@ -322,7 +339,7 @@ const pqHolds = (
   ) {
     return false;
   }
-  if (!pqVerify) {
+  if (!pqVerify || stored) {
     return true;
   }
   // the card as it was before field 3: one field fewer, without its bytes
@@ -338,7 +355,7 @@ const pqHolds = (
   );
 };
 
-const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
+const parse = (bytes: Uint8Array, stored = false): { card: CardV2; end: number } | null => {
   try {
     if (bytes[0] !== CARD_V2) {
       return null;
@@ -381,7 +398,7 @@ const parse = (bytes: Uint8Array): { card: CardV2; end: number } | null => {
     if (!relay || b.subarray(at).some(x => x !== 0) || !verifies(sig, preimage(signed), key)) {
       return null;
     }
-    if (!pqHolds(signed, countAt, ext)) {
+    if (!pqHolds(signed, countAt, ext, stored)) {
       return null;
     }
     const card: CardV2 = {
@@ -444,9 +461,9 @@ export { b64url as cardB64 };
 
 /**
  * A card reference: what finds a card in its own room (inception key, pair
- * key, the minute it was made) and the first 16 bytes of the card's SHA-256,
+ * key, the minute it was made) and the card's SHA-256,
  * which the card found there must match - so a relay, or anyone who could
- * forge the inception key, can withhold the card but never swap it. ~112
+ * forge the inception key, can withhold the card but never swap it. ~134
  * characters behind `r.`, where a falconed-signed card is ~2.6 K: what a
  * QR carries. Only for cards on the default relay, which the reference
  * leaves out.
@@ -459,9 +476,10 @@ export interface CardRef {
 }
 
 export const CARD_REF_PREFIX = 'r.';
-const REF_BYTES = 32 + 32 + 4 + 16;
+// the whole SHA-256: 128 bits would leave ~2^64 second preimages to a quantum attacker
+const REF_BYTES = 32 + 32 + 4 + 32;
 
-const cardHash = (bytes: Uint8Array): Uint8Array => sha256(bytes).slice(0, 16);
+const cardHash = (bytes: Uint8Array): Uint8Array => sha256(bytes);
 
 /** the reference for a signed card, or null when it is not on the default relay */
 export const cardRefOf = (bytes: Uint8Array): string | null => {

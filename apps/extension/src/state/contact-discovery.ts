@@ -49,7 +49,7 @@ import {
   type OnlineVisibility,
 } from './identity';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
-import { fromB64url, mikeKeyOf, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
+import { fromB64url, mikeKeyOf, readStoredCardV2 } from '@repo/wallet/networks/zcash/card-v2';
 import { mikeKey, mikeShared, pqContactsOn } from './mike';
 import { isMutual, normalizeSite, type Contact } from './contacts';
 
@@ -185,7 +185,7 @@ const mikeOf = (c: Contact): string | undefined => {
   if (!theirMikes.has(c.cardV2)) {
     let key: string | undefined;
     try {
-      const card = readCardV2(fromB64url(c.cardV2));
+      const card = readStoredCardV2(fromB64url(c.cardV2));
       key = card ? mikeKeyOf(card) : undefined;
     } catch {
       key = undefined;

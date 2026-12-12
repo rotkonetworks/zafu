@@ -224,7 +224,7 @@ describe('card v2', () => {
     const signed = signCardV2(base, seed);
     const ref = cardRefOf(signed)!;
     expect(ref.startsWith(CARD_REF_PREFIX)).toBe(true);
-    expect(ref.length).toBeLessThan(120);
+    expect(ref.length).toBeLessThan(140);
     const r = readCardRef(ref)!;
     expect(r).toMatchObject({ key: base.key, pairKa: base.pairKa, created: base.created });
     expect(cardMatchesRef(signed, r)).toBe(true);

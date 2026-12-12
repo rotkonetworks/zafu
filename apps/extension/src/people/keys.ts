@@ -34,6 +34,8 @@ export const identityOf = (k: Pick<XidKeys, 'pubkey' | 'seed'>, pq?: RoomPq): Ro
       }
     : {}),
   verify: pq ? verifyWith(pq.pinOf) : verify,
+  // a record is named by its ed25519 half, which every reader checks
+  sigBinding,
   ...(pq ? { requiresLong: (author: string) => !!pq.pinOf(author) } : {}),
 });
 
@@ -65,7 +67,8 @@ const verifyWith =
   async (data: Uint8Array, sig: string, pubkey: string): Promise<boolean> => {
     const bytes = sig.length / 2;
     if (bytes === ED_SIG) {
-      return verifyEd(data, sig, pubkey);
+      // a pinned author signs long: ed25519 alone is what a forger of their classical key has
+      return pinOf(pubkey) ? false : verifyEd(data, sig, pubkey);
     }
     if (bytes !== ED_SIG + FALCONED_SIGNATURE_BYTES) {
       return false;
@@ -77,6 +80,8 @@ const verifyWith =
     return pin ? falconedVerify(pin, data, hexToBytes(sig.slice(ED_SIG * 2))) : true;
   };
 
+const sigBinding = (sig: string): string => sig.slice(0, ED_SIG * 2);
+
 /** a key that signs once and is forgotten: reading a door before you have a room key */
 export const ephemeralIdentity = (): RoomIdentity => {
   const seed = ed25519.utils.randomPrivateKey();
@@ -86,5 +91,6 @@ export const ephemeralIdentity = (): RoomIdentity => {
     name: wordName(pubkey),
     sign: data => Promise.resolve(bytesToHex(ed25519.sign(data, seed))),
     verify,
+    sigBinding,
   };
 };

@@ -124,18 +124,29 @@ describe('falconed in a group', () => {
 
     const long = await groupSign(pinned, k, msg);
     expect(long).toHaveLength((64 + 730) * 2);
+    flag.on = false;
     const short = await groupSign(base as never, k, msg);
+    flag.on = true;
     expect(short).toHaveLength(128);
 
-    // posted before the pin, a short one still counts (the group they were already in reads)
-    expect(groupVerify(pinned, () => 999)(msg, short, k.pubkey)).toBe(true);
+    // posted well before the pin, a short one still counts (the group they were already in reads)
+    expect(groupVerify(pinned, () => ({ at: 300 }))(msg, short, k.pubkey)).toBe(true);
+    // within two windows of it, only if this device kept it before it learned the pin:
+    // a record's own time can be set back that far, so a later arrival does not count
+    const learned = {
+      ...pinned,
+      group: { ...(pinned as { group: object }).group, pqSeen: { [k.pubkey]: 5000 } },
+    } as never;
+    expect(groupVerify(learned, () => ({ at: 999, seen: 4000 }))(msg, short, k.pubkey)).toBe(true);
+    expect(groupVerify(learned, () => ({ at: 999, seen: 6000 }))(msg, short, k.pubkey)).toBe(false);
+    expect(groupVerify(pinned, () => ({ at: 999 }))(msg, short, k.pubkey)).toBe(false);
     // posted after the pin, it does not: a forger with only the classical key gets nowhere
-    expect(groupVerify(pinned, () => 1000)(msg, short, k.pubkey)).toBe(false);
+    expect(groupVerify(pinned, () => ({ at: 1000 }))(msg, short, k.pubkey)).toBe(false);
     expect(groupVerify(pinned, () => undefined)(msg, short, k.pubkey)).toBe(false);
     // the long one holds under the pin; a broken or foreign falconed half does not
-    expect(groupVerify(pinned, () => 2000)(msg, long, k.pubkey)).toBe(true);
+    expect(groupVerify(pinned, () => ({ at: 2000 }))(msg, long, k.pubkey)).toBe(true);
     const broken = long.slice(0, 128) + '00'.repeat(730);
-    expect(groupVerify(pinned, () => 2000)(msg, broken, k.pubkey)).toBe(false);
+    expect(groupVerify(pinned, () => ({ at: 2000 }))(msg, broken, k.pubkey)).toBe(false);
     const other = deriveRoomKeys(BOB, 0, 'aa'.repeat(16));
     const foreign =
       long.slice(0, 128) +
@@ -149,9 +160,9 @@ describe('falconed in a group', () => {
           msg,
         )
       ).slice(128);
-    expect(groupVerify(pinned, () => 2000)(msg, foreign, k.pubkey)).toBe(false);
+    expect(groupVerify(pinned, () => ({ at: 2000 }))(msg, foreign, k.pubkey)).toBe(false);
     // unpinned: short or long, by the ed25519 half
-    expect(groupVerify(base as never, () => 2000)(msg, short, k.pubkey)).toBe(true);
-    expect(groupVerify(base as never, () => 2000)(msg, long, k.pubkey)).toBe(true);
+    expect(groupVerify(base as never, () => ({ at: 2000 }))(msg, short, k.pubkey)).toBe(true);
+    expect(groupVerify(base as never, () => ({ at: 2000 }))(msg, long, k.pubkey)).toBe(true);
   });
 });

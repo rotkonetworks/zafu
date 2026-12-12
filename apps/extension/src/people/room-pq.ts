@@ -3,7 +3,7 @@
 import { hexToBytes } from '@noble/hashes/utils';
 import { falconedKeyOf } from '@repo/wallet/networks/zcash/card-v2';
 import type { XidKeys } from '../state/identity';
-import { readB64Card } from './cards';
+import { readStoredB64Card } from './cards';
 import type { RoomPq } from './keys';
 import type { PeopleRoom } from './vault';
 
@@ -18,7 +18,8 @@ export const roomPqOf = (room: PeopleRoom, keys: XidKeys): RoomPq | undefined =>
   }
   const falconedSeed = keys.falconedSeed;
   const peer = room.kind === 'pair' ? room.pair?.peer : undefined;
-  const theirs = peer && readB64Card(room.pair?.v2?.latest);
+  // stored: the pin must not vanish while falconed loads
+  const theirs = peer && readStoredB64Card(room.pair?.v2?.latest);
   const pin = theirs && falconedKeyOf(theirs);
   if (!falconedSeed || !peer || !pin) {
     return undefined;

@@ -40,6 +40,7 @@ import {
   cardRefOf,
   falconedKeyOf,
   readCardRef,
+  readStoredCardV2,
   fromB64url,
   pairMikeOf,
   readCardV2,
@@ -97,6 +98,24 @@ export const readB64Card = (b64: string | undefined): CardV2 | null => {
   } catch {
     return null;
   }
+};
+
+/** a card this device stored after accepting it (card-v2 `readStoredCardV2`) */
+export const readStoredB64Card = (b64: string | undefined): CardV2 | null => {
+  try {
+    return b64 ? readStoredCardV2(fromB64url(b64)) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A close counts for a card only when it is signed the way the card is:
+ * once a card carries a falconed key, an ed25519-only close is no close of theirs.
+ */
+const closes = (card: CardV2 | null, close: CardV2): boolean => {
+  const pin = card && falconedKeyOf(card);
+  return !pin || falconedKeyOf(close) === pin;
 };
 
 /** a card in a record body, when it is signed by the key that posted it */
@@ -391,8 +410,12 @@ export const createCards = (deps: CardDeps) => {
       .filter((c): c is NonNullable<typeof c> => !!c);
     let v2 = { ...room.pair?.v2 };
     for (const c of cards) {
-      const latest = readB64Card(v2.latest);
+      // stored, so its falconed key holds while falconed loads: the downgrade rule always runs
+      const latest = readStoredB64Card(v2.latest);
       if (c.card.kind === 'close') {
+        if (!closes(latest, c.card)) {
+          continue;
+        }
         if (!v2.closed) {
           v2 = { ...v2, closed: now() };
           await note(api, room.id, { ev: 'closed' }, `closed:${c.card.created}`);
@@ -574,7 +597,10 @@ export const createCards = (deps: CardDeps) => {
     const since = presenceEpoch(theirs.created * 60);
     const records = await svc.readOnce(room, ephemeralIdentity(), since);
     const own = records.map(cardOf).filter(c => c?.card.key === theirs.key);
-    return { known: true, closed: own.some(c => c?.card.kind === 'close') };
+    return {
+      known: true,
+      closed: own.some(c => c?.card.kind === 'close' && closes(theirs, c.card)),
+    };
   };
 
   /**
@@ -718,16 +744,20 @@ export const createCards = (deps: CardDeps) => {
     const yes = r['yes'] === true;
     await svc.api.updateRoom(id, x => {
       const v2 = x.pair?.v2;
-      const pending = readB64Card(v2?.pending);
+      const pending = readStoredB64Card(v2?.pending);
       if (!x.pair || !v2 || !pending) {
         return x;
       }
       const { pending: _, ...rest } = v2;
+      // what was held before a pin is checked against what holds now: a card
+      // that would drop or swap their falconed key is never adopted
+      const latest = readStoredB64Card(v2.latest);
+      const take = yes && (!latest || updateKind(latest, pending) !== 'refused');
       return {
         ...x,
         pair: {
           ...x.pair,
-          v2: yes ? { ...rest, latest: v2.pending } : { ...rest, declined: pending.revision },
+          v2: take ? { ...rest, latest: v2.pending } : { ...rest, declined: pending.revision },
         },
       };
     });

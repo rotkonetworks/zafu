@@ -17,6 +17,7 @@ export {
   ZAFU_V1_METHODS,
   CONNECT_KA_SUITE,
   CONNECT_MIKE_SUITE,
+  CONNECT_KA_MIKE_SUITE,
   isZafuError,
   type ZafuApi,
   type ZafuMethod,

@@ -29,7 +29,7 @@ import type {
   ZafuDecryptResponse,
   ZafuZidPubkeyResponse,
 } from '@zafu/protocol';
-import { CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
+import { CONNECT_KA_MIKE_SUITE, CONNECT_KA_SUITE, CONNECT_MIKE_SUITE } from '@zafu/protocol';
 import { ENCRYPTION_PUBLIC_METHODS } from './zafu-method-names';
 import { sealXWing, openXWing, XWING_LENGTHS, pqKeyAuthMessage } from '@zafu/pq';
 import { isValidExternalSender } from '../../senders/external';
@@ -390,16 +390,11 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         privateKey,
       ),
     );
-    // the key an app introduces two people by (zafu_connect), signed the same way
+    // the key an app introduces two people by (zafu_connect), signed the same way;
+    // with a MIKE key (post-quantum contacts on) ka_sig covers both, so neither
+    // can be dropped by the app that passes them on
     const ka = deriveZidKaForSite(mnemonic, site.identityName, site.scope);
     ka.seed.fill(0);
-    const ka_sig = bytesToHex(
-      ed25519.sign(
-        pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, hexToBytes(ka.publicKey)),
-        privateKey,
-      ),
-    );
-    // its post-quantum partner, only while post-quantum contacts are on
     const { pqContactsOn, mikeKey } = await import('../../state/mike');
     let mike: { mike: string; mike_sig: string } | undefined;
     if (await pqContactsOn()) {
@@ -415,6 +410,14 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         ),
       };
     }
+    const ka_sig = bytesToHex(
+      ed25519.sign(
+        mike
+          ? pqKeyAuthMessage(CONNECT_KA_MIKE_SUITE, origin, 0, hexToBytes(ka.publicKey + mike.mike))
+          : pqKeyAuthMessage(CONNECT_KA_SUITE, origin, 0, hexToBytes(ka.publicKey)),
+        privateKey,
+      ),
+    );
     privateKey.fill(0);
 
     return {

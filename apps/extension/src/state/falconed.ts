@@ -6,7 +6,7 @@
  */
 
 import init, { FalconedKey, falconedVerify as verifyIn } from '@repo/falconed-wasm';
-import { setCardPqVerifier } from '@repo/wallet/networks/zcash/card-v2';
+import { CARD_PQ_CLOSED, setCardPqVerifier } from '@repo/wallet/networks/zcash/card-v2';
 import { pqContactsOn } from './mike';
 
 export const FALCONED_PUBLIC_KEY_BYTES = 929;
@@ -64,6 +64,9 @@ export const falconedVerify = async (
  */
 export const syncCardPq = async (): Promise<void> => {
   if (await pqContactsOn()) {
+    // closed until falconed is in, and for as long as it fails to load: a card
+    // that claims a falconed signature is never read on its inception key alone
+    setCardPqVerifier(CARD_PQ_CLOSED);
     await ready();
     setCardPqVerifier(verifyIn);
   } else {
@@ -91,9 +94,25 @@ export const falconedReady = async (): Promise<void> => {
   await ready();
 };
 
-/** a synchronous verify for folds that cannot wait; false until `falconedReady` resolved */
+export class FalconedNotReady extends Error {
+  constructor() {
+    super('falconed is not ready yet');
+    this.name = 'FalconedNotReady';
+  }
+}
+
+/**
+ * A synchronous verify for folds that cannot wait. Before `falconedReady`
+ * resolved it throws rather than answer false: a valid signature must never
+ * be judged invalid, so the fold stops and runs again once the wasm is in.
+ */
 export const falconedVerifyNow = (
   publicKey: Uint8Array,
   message: Uint8Array,
   signature: Uint8Array,
-): boolean => loaded && verifyIn(publicKey, message, signature);
+): boolean => {
+  if (!loaded) {
+    throw new FalconedNotReady();
+  }
+  return verifyIn(publicKey, message, signature);
+};
