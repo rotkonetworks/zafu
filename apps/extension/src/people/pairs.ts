@@ -85,7 +85,20 @@ export const createPairs = (deps: PairDeps) => {
     }
     const keys = await deps.relKeys(contact.rel!.walletId, contact.rel!.gen, contact.rel!.j);
     const room = await pairRoomOf(contact, keys, have?.relay ?? (await deps.relay()), now());
-    await svc.api.addRoom({ ...room, since: have?.since, head: have?.head });
+    // the same person: the room still seals, and with the same keys its sessions still hold
+    const same = have?.pair?.peer === contact.zid ? have?.pair : undefined;
+    const sameKeys =
+      same && have?.signer.gen === contact.rel!.gen && have.signer.j === contact.rel!.j;
+    const sessions = {
+      ...(same?.ratcheted ? { ratcheted: true, ratchetedAt: same.ratchetedAt } : {}),
+      ...(sameKeys && same.ratchet ? { ratchet: same.ratchet, helloAt: same.helloAt } : {}),
+    };
+    await svc.api.addRoom({
+      ...room,
+      pair: { ...room.pair!, ...sessions },
+      since: have?.since,
+      head: have?.head,
+    });
     return { joined: true, id: room.id };
   };
 

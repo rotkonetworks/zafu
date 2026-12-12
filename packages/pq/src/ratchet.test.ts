@@ -183,6 +183,21 @@ describe('pair-room session ratchet', () => {
     }
   });
 
+  it('a fresh handshake on demand: both move to it, and the old one still opens', () => {
+    const { a, b, clock } = pair();
+    open(b, seal(a, 'one'));
+    open(a, seal(b, 'two'));
+    const old = seal(a, 'late on the old session');
+    clock.t += 5;
+    const out = sealLine(b.s, b.st, enc.encode('starting again'), b.deps, { fresh: true });
+    b.s = out.state;
+    expect(b.s.sessions).toHaveLength(2);
+    expect(open(a, out.wire)).toBe('starting again');
+    expect(a.s.sessions[0]!.id).toBe(out.session);
+    expect(open(b, old)).toBe('late on the old session');
+    expect(open(b, seal(a, 'on the new one'))).toBe('on the new one');
+  });
+
   it('a line is never bigger than its text plus the header budget', () => {
     const { a, b } = pair();
     let most = 0;

@@ -25,6 +25,7 @@ import { emptyRatchet, openLine, sealLine, SEAL_OVERHEAD, type RatchetStatics } 
 import { Cap, cardB64, fromB64url, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
 import type { RoomMessage } from '@zafu/zirc/room';
 import { xidOf, type RelationshipKeys } from '../state/identity';
+import { securing } from './pair-pq';
 import type { PeopleApi } from './service';
 import type { PeopleRoom, ThreadItem } from './vault';
 
@@ -38,6 +39,24 @@ const dec = new TextDecoder();
 /** the most text a sealed line holds in a room whose records hold `bodyChars` */
 export const sealedTextLimit = (bodyChars: number): number =>
   Math.floor(((bodyChars - SEALED.length) * 3) / 4) - SEAL_OVERHEAD - 1;
+
+/** text in parts of at most `max` UTF-8 bytes, never splitting a character */
+export const splitUtf8 = (text: string, max: number): string[] => {
+  const parts: string[] = [];
+  let part = '';
+  let size = 0;
+  for (const ch of text) {
+    const n = enc.encode(ch).length;
+    if (size + n > max && part) {
+      parts.push(part);
+      part = '';
+      size = 0;
+    }
+    part += ch;
+    size += n;
+  }
+  return part || !parts.length ? [...parts, part] : parts;
+};
 
 const theirCard = (room: PeopleRoom) => {
   try {
@@ -57,14 +76,25 @@ const HELLO_EVERY = 600;
 const stateOf = (r: PeopleRoom, now: number) =>
   r.pair?.ratchet ?? emptyRatchet(r.pair?.ratcheted ? now : 0);
 
+/** the room seals from now on; when it began, so a plain line of theirs from before still shows */
+const sealedSince = (r: PeopleRoom, now: number) => ({
+  ratcheted: true as const,
+  ratchetedAt: r.pair?.ratchetedAt ?? now,
+});
+
 /** the room's secret is post-quantum: what a session's handshake builds on */
 const pqRoot = (room: PeopleRoom) => !!room.pair?.pq?.box || !!room.pair?.mike;
 
-/** this room seals your lines: it did before, or both of you speak sessions now */
+/**
+ * This room seals your lines: it did before, or both of you speak sessions
+ * now. Never while a move to X-Wing is due: the secret a handshake builds on
+ * would change under it.
+ */
 export const sealsIn = (room: PeopleRoom, on: boolean): boolean =>
   room.kind === 'pair' &&
   !!room.pair?.peer &&
   pqRoot(room) &&
+  !securing(room) &&
   (!!room.pair.ratcheted || (on && ((theirCard(room)?.caps ?? 0) & Cap.session) !== 0));
 
 type Keys = Pick<RelationshipKeys, 'kaSeed' | 'kaPublicKey' | 'xid'>;
@@ -108,14 +138,19 @@ export interface LineCodec {
     kind: LineKind,
     text: string,
     update: PeopleApi['updateRoom'],
+    /** start a new session: the ones held are not the peer's any more */
+    fresh?: boolean,
   ) => Promise<string>;
-  /** their sealed lines among these records, opened; `hello` when one could not be */
+  /**
+   * Their sealed lines among these records, opened. `hello`: answer a session they
+   * started (so its first chain turns), or start a new one when theirs do not open here.
+   */
   open: (
     room: PeopleRoom,
     records: RoomMessage[],
     me: string,
     update: PeopleApi['updateRoom'],
-  ) => Promise<{ items: ThreadItem[]; hello: boolean }>;
+  ) => Promise<{ items: ThreadItem[]; hello?: 'answer' | 'restart' }>;
 }
 
 export const createSessions = (deps: SessionDeps): LineCodec => {
@@ -129,7 +164,7 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
   return {
     seals: async room => sealsIn(room, await deps.on()),
 
-    seal: async (room, kind, text, update) => {
+    seal: async (room, kind, text, update, fresh = false) => {
       const keys = await keysOf(room);
       let wire: Uint8Array | undefined;
       // inside the room's one writer: two lines at once never take the same key
@@ -143,9 +178,10 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
           st,
           concatBytes(new Uint8Array([KIND_BYTE[kind]]), enc.encode(text)),
           { rand, now },
+          { fresh },
         );
         wire = out.wire;
-        return { ...r, pair: { ...r.pair!, ratchet: out.state, ratcheted: true } };
+        return { ...r, pair: { ...r.pair!, ratchet: out.state, ...sealedSince(r, now()) } };
       });
       if (!wire) {
         throw new Error('this room cannot seal a line right now');
@@ -157,13 +193,13 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
       const peer = room.pair?.peer;
       const sealed = records.filter(m => m.author === peer && m.body.startsWith(SEALED));
       if (!sealed.length) {
-        return { items: [], hello: false };
+        return { items: [] };
       }
       const keys = await keysOf(room);
       const items: ThreadItem[] = [];
       let lost = false;
       let started = false;
-      let hello = false;
+      let hello: 'answer' | 'restart' | undefined;
       await update(room.id, r => {
         const st = staticsOf(r, keys);
         if (!st || r.secret !== room.secret) {
@@ -180,7 +216,8 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
           }
           const out = openLine(state, st, wire, now());
           if (!out.ok) {
-            lost ||= out.why === 'unknown' || out.why === 'stale';
+            // seen and lost are lines this device dealt with; the rest it cannot open
+            lost ||= out.why !== 'seen' && out.why !== 'lost';
             continue;
           }
           state = out.state;
@@ -194,16 +231,18 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
               name: m.name,
               body: dec.decode(out.plaintext.slice(1)),
               ts: m.ts,
+              seq: m.seq,
               epoch: m.epoch,
               kind: kind === KIND_BYTE.action ? 'action' : 'msg',
               mine: m.author === me,
             });
           }
         }
-        // their session started here: answer, so its first chain turns. Lines from a session
-        // this device never had (restored): start one of ours, at most every HELLO_EVERY
+        // their session started here: answer, so its first chain turns. Lines of theirs that
+        // do not open here (a restore, a session gone wrong): start a new one, at most every
+        // HELLO_EVERY
         const due = now() - (r.pair?.helloAt ?? 0) >= HELLO_EVERY;
-        hello = started || (lost && !opened && due);
+        hello = started ? 'answer' : lost && !opened && due ? 'restart' : undefined;
         if (!opened && !hello) {
           return r;
         }
@@ -211,8 +250,8 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
           ...r,
           pair: {
             ...r.pair!,
-            ...(opened ? { ratchet: state, ratcheted: true } : {}),
-            ...(hello ? { helloAt: now() } : {}),
+            ...(opened ? { ratchet: state, ...sealedSince(r, now()) } : {}),
+            ...(hello === 'restart' ? { helloAt: now() } : {}),
           },
         };
       });

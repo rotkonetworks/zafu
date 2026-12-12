@@ -202,6 +202,8 @@ export interface PeopleRoom {
     ratchet?: RatchetState;
     /** this room seals its lines, for good: a plain line of theirs is not shown */
     ratcheted?: boolean;
+    /** seconds: when it began to, so their plain lines from before still show */
+    ratchetedAt?: number;
     /** seconds: when this device last started a session for lines it could not open */
     helloAt?: number;
   };
@@ -287,6 +289,8 @@ export interface ThreadItem {
   body: string;
   /** author clock, seconds */
   ts: number;
+  /** the author's record number in this room: orders their lines within a second */
+  seq?: number;
   epoch: number;
   /** 'note': a line zafu writes about the relationship (people/cards `Note`) */
   kind: 'msg' | 'action' | 'note';
@@ -369,8 +373,11 @@ export const writeInvites = (all: StoredInvite[]) =>
 
 export const PEOPLE_STORAGE_KEYS = [ROOMS_KEY, THREADS_KEY] as const;
 
+const cmp = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
+
+/** by time; lines of one author in the same second in the order they wrote them */
 const order = (a: ThreadItem, b: ThreadItem) =>
-  a.ts - b.ts || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0);
+  a.ts - b.ts || cmp(a.author, b.author) || (a.seq ?? 0) - (b.seq ?? 0) || cmp(a.hash, b.hash);
 
 /** fold arrived records into a thread: dedupe by hash, oldest first, capped */
 export const mergeItems = (thread: Thread | undefined, items: ThreadItem[]): Thread => {

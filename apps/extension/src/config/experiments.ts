@@ -30,7 +30,7 @@ export const EXPERIMENTS = {
   },
   pqSessions: {
     label: 'forward-secret chats',
-    note: '1:1 lines sealed by a ratchet · new and unaudited',
+    note: 'one device for now · new and unaudited',
     build: IS_BETA_BUILD,
     // once a chat seals, it always seals, and the ratchet is never in a backup
     off: true,

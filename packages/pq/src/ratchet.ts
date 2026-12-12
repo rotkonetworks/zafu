@@ -306,16 +306,18 @@ const header = (sess: Sending): Uint8Array =>
 export const SEAL_OVERHEAD = 1 + ID + 32 + 4 + 4 + 1 + EK + 16;
 
 /**
- * Seal a line. Starts a session when there is none, and a new sending chain
- * when the last line received was theirs. Store `state` before sending `wire`.
+ * Seal a line. Starts a session when there is none (or when `fresh`: the
+ * sessions held are not the peer's any more), and a new sending chain when the
+ * last line received was theirs. Store `state` before sending `wire`.
  */
 export const sealLine = (
   state: RatchetState,
   st: RatchetStatics,
   plaintext: Uint8Array,
   deps: RatchetDeps,
+  opts: { fresh?: boolean } = {},
 ): { state: RatchetState; wire: Uint8Array; session: string } => {
-  const current = state.sessions[0];
+  const current = opts.fresh ? undefined : state.sessions[0];
   const sess = current ? sendingOf(current, deps) : handshake(st, deps);
   const { send } = sess;
   const ck = hexToBytes(send.ck);
