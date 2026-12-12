@@ -30,6 +30,7 @@
  * here.
  */
 
+import { SEALED, type LineCodec } from './session';
 import {
   ROOM_POLL_MS,
   Room,
@@ -94,6 +95,8 @@ export interface PeopleDeps {
   online?: () => boolean;
   /** ms */
   now?: () => number;
+  /** pair-room lines sealed by a session (people/session); without it lines go plain */
+  lines?: LineCodec;
 }
 
 /** bodies starting with these are protocol records, never shown as chat */
@@ -362,22 +365,33 @@ export const createPeopleService = (
     const msgs = res.messages.filter(m => m.kind !== 'dm');
     // a pair room has two voices: a line signed by anyone else is not theirs
     const voices = rec.kind === 'pair' && rec.pair?.peer ? [me, rec.pair.peer] : undefined;
+    // a room that seals takes only sealed lines of theirs: no one talks it back down
+    const plainOk = !rec.pair?.ratcheted;
+    const opened = deps.lines
+      ? await deps.lines.open(rec, msgs, me, updateRoom)
+      : { items: [], hello: false };
+    if (opened.hello) {
+      await publish(rec, await deps.lines!.seal(rec, 'hello', '', updateRoom), 'action');
+    }
     const chat = msgs
       .filter(
         m =>
           rec.kind !== 'card' &&
           !PROTOCOL_PREFIX.test(m.body) &&
-          (!voices || voices.includes(m.author)),
+          !m.body.startsWith(SEALED) &&
+          (!voices || voices.includes(m.author)) &&
+          (plainOk || m.author === me),
       )
       .map(m => toItem(m, me))
       // a line of theirs said again, filed under the first one (yours are already here)
       .concat(
-        voices
+        voices && plainOk
           ? msgs
               .filter(m => m.author !== me && voices.includes(m.author))
               .flatMap(m => fromAgain(m, me) ?? [])
           : [],
-      );
+      )
+      .concat(opened.items);
     if (chat.length) {
       // only lines new to this thread settle drafts: the window still filling is read again each tick
       await writeItems(rec, t => {
@@ -518,8 +532,15 @@ export const createPeopleService = (
         await settle(i => ({ ...i, status: 'waiting', next: now() + SECURING_MS }));
         return 'checked';
       }
-      const { item } = await publish(rec, draft.body, draft.kind === 'action' ? 'action' : 'msg');
-      await settle(() => item);
+      const { item } = await publish(
+        rec,
+        draft.wire ?? draft.body,
+        draft.kind === 'action' ? 'action' : 'msg',
+      );
+      // a sealed line is kept as you wrote it, and its bytes for the next say-again
+      await settle(() =>
+        draft.wire ? { ...item, body: draft.body, kind: draft.kind, wire: draft.wire } : item,
+      );
       return 'sent';
     } catch (e) {
       const refused = e instanceof PeopleNeedsRelay;
@@ -576,8 +597,12 @@ export const createPeopleService = (
           if (!session) {
             return;
           }
+          // a sealed line goes again as the same bytes; a plain one never into a room that seals
+          if (rec.pair?.ratcheted && !it.wire) {
+            continue;
+          }
           try {
-            await publish(rec, againBody(it), 'action');
+            await publish(rec, it.wire ?? againBody(it), 'action');
           } catch {
             break;
           }
@@ -707,17 +732,30 @@ export const createPeopleService = (
       const action = text.startsWith('/me ');
       // "try again" sends the same line under the same local id, its clock started over
       const local = retry ?? crypto.randomUUID();
+      const kind = action ? 'action' : 'msg';
+      const body = action ? text.slice(4) : text;
+      // sealed once: a retry sends the same bytes, never the same words under a new key
+      const before = retry
+        ? (await deps.readThreads())?.[threadKey(rec)]?.items.find(i => i.local === retry)
+        : undefined;
+      const wire =
+        before?.wire && before.body === body
+          ? before.wire
+          : deps.lines && (await deps.lines.seals(rec))
+            ? await deps.lines.seal(rec, kind, body, updateRoom)
+            : undefined;
       const draft: ThreadItem = {
         hash: '',
         local,
         author: '',
         name: rec.nick ?? '',
-        body: action ? text.slice(4) : text,
+        body,
         ts: Math.floor(now() / 1000),
         epoch: 0,
-        kind: action ? 'action' : 'msg',
+        kind,
         mine: true,
         status: 'sending',
+        ...(wire ? { wire } : {}),
       };
       inFlight.add(local);
       await writeItems(rec, t =>

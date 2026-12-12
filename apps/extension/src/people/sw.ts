@@ -31,6 +31,8 @@ import { createCards } from './cards';
 import { foldFrost, frostOps } from './frost-room';
 import { onDealAsk } from './deal';
 import { createPairPq } from './pair-pq';
+import { createSessions } from './session';
+import { experimentOnNow } from '../hooks/experiments';
 import { deliveryOps, onSeen } from './delivery';
 import { createLeaderless } from './lx';
 import { compileEgress, describeEgress, type EgressInputs } from '../net/egress-policy';
@@ -189,6 +191,7 @@ export const peopleDeps: PeopleDeps = {
     }),
   status: s => chrome.storage.session.set({ [PEOPLE_STATUS_KEY]: s }),
   online: () => navigator.onLine,
+  lines: createSessions({ relKeys, on: () => experimentOnNow('pqSessions') }),
 };
 
 export type PeopleOp = (

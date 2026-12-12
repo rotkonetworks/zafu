@@ -9,6 +9,7 @@
  * and `(gen, genesis id)` (or `(gen, j)` for a pair room) each time.
  */
 
+import type { RatchetState } from '@zafu/pq';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import type { LocalStorageState } from '@repo/storage-chrome/local';
@@ -197,6 +198,12 @@ export interface PeopleRoom {
     receipts?: boolean;
     /** what they said they read: everything up to `upTo`, said at `at` (seconds) */
     seen?: { upTo: number; at: number };
+    /** the session ratchet (people/session): this device only, never backed up */
+    ratchet?: RatchetState;
+    /** this room seals its lines, for good: a plain line of theirs is not shown */
+    ratcheted?: boolean;
+    /** seconds: when this device last started a session for lines it could not open */
+    helloAt?: number;
   };
 }
 
@@ -293,6 +300,8 @@ export interface ThreadItem {
   next?: number;
   /** ms a line of yours last went to the relay, when it went again (people/delivery) */
   posted?: number;
+  /** a line of yours sealed by the session (people/session): the same bytes on every try */
+  wire?: string;
 }
 
 export interface Thread {
@@ -423,6 +432,9 @@ export const unreadOf = (t?: Thread): number =>
 
 // -- backup ----------------------------------------------------------------
 
+const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
+  r.pair?.ratchet ? { ...r, pair: { ...r.pair, ratchet: undefined } } : r;
+
 export interface PeopleBackup {
   rooms: PeopleRoom[];
   threads: Record<string, Thread>;
@@ -436,10 +448,11 @@ export const readPeopleBackup = async (): Promise<PeopleBackup | undefined> => {
   return {
     // a ceremony's round secrets stay on this device; its saved seat has its own backup.
     // A door lives an hour and holds a code: it is never backed up.
+    // A session's ratchet stays here too: an old copy restored would use a key again.
     rooms: rooms.flatMap(r =>
       r.kind === 'door'
         ? []
-        : [r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r],
+        : [withoutRatchet(r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r)],
     ),
     threads: Object.fromEntries(
       Object.entries(threads ?? {}).map(([id, t]) => [

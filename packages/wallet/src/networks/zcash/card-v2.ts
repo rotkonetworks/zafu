@@ -63,6 +63,8 @@ export const Cap = {
   sealed: 32,
   /** moves the pair room to a post-quantum secret (people/pair-pq) */
   pq: 64,
+  /** seals pair-room lines with the session ratchet (people/session) */
+  session: 128,
 } as const;
 
 /** tags of the signed extension fields ({@link CardV2.ext}) */

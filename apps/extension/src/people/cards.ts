@@ -150,9 +150,9 @@ const KEPT = ['zcash', 'penumbra', 'relay', 'caps'] as const;
 /** fields that change who or where they are: asked about first */
 const ASKED = ['name', 'testnet'] as const;
 
-/** a field as a person reads it: `Cap.sealed` and `Cap.pq` are about rooms, not about them */
+/** a field as a person reads it: `Cap.sealed`, `Cap.pq` and `Cap.session` are about rooms, not about them */
 const field = (c: CardV2, k: (typeof KEPT)[number] | (typeof ASKED)[number] | 'pairKa') =>
-  k === 'caps' ? c.caps & ~(Cap.sealed | Cap.pq) : (c[k] ?? '');
+  k === 'caps' ? c.caps & ~(Cap.sealed | Cap.pq | Cap.session) : (c[k] ?? '');
 
 /** which fields an update changed, as a person reads them */
 export const changed = (from: CardV2, to: CardV2) =>

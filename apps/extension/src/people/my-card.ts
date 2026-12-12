@@ -185,12 +185,18 @@ export const useMyCards = () => {
     }
     const discovery = discoveryOn(await localExtStorage.get('zidDiscovery'));
     const pq = await experimentOnNow('pqContacts');
+    const sessions = await experimentOnNow('pqSessions');
     return {
       ...(raw ? { zcash: bytesToHex(raw) } : {}),
       ...(mine?.address.startsWith('utest') ? { testnet: true } : {}),
       penumbraOn,
       relay: defaultPeopleRelay(await localExtStorage.get('peopleRelay')),
-      caps: Cap.chat | Cap.mailbox | Cap.pq | (discovery ? Cap.discovery : 0),
+      caps:
+        Cap.chat |
+        Cap.mailbox |
+        Cap.pq |
+        (discovery ? Cap.discovery : 0) |
+        (sessions ? Cap.session : 0),
       // a MIKE key only rides where discovery does: nothing else agrees a key with it yet
       mike: discovery && pq,
       pq,

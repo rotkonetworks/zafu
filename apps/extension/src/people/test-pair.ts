@@ -19,6 +19,7 @@ import { cardRoomId, createCards, readB64Card } from './cards';
 import { deliveryOps, onSeen } from './delivery';
 import { identityOf } from './keys';
 import { createPairPq } from './pair-pq';
+import { createSessions } from './session';
 import { pairId } from './protocol';
 import type { PeopleRoom, Thread } from './vault';
 
@@ -71,6 +72,7 @@ export const person = (
   transport: () => RelayTransport,
   clock: { t: number },
   pq = true,
+  sessions = false,
 ) => {
   let rooms: PeopleRoom[] = [];
   let threads: Record<string, Thread> = {};
@@ -98,6 +100,7 @@ export const person = (
       transport,
       status: () => undefined,
       now: () => clock.t,
+      lines: createSessions({ relKeys, on: async () => sessions, now: () => clock.t }),
     },
     {
       ...cards.handlers,
@@ -124,11 +127,13 @@ export const person = (
 };
 
 /** A shows a card, B answers, A chooses and confirms: the pair room on both sides */
-export const paired = async (o: { a?: number; b?: number; bPq?: boolean } = {}) => {
+export const paired = async (
+  o: { a?: number; b?: number; bPq?: boolean; aSessions?: boolean; bSessions?: boolean } = {},
+) => {
   const { transport } = board();
   const clock = { t: Date.UTC(2026, 9, 16, 12) };
-  const alice = person('wa', ALICE, transport, clock);
-  const bob = person('wb', BOB, transport, clock, o.bPq ?? true);
+  const alice = person('wa', ALICE, transport, clock, true, o.aSessions);
+  const bob = person('wb', BOB, transport, clock, o.bPq ?? true, o.bSessions);
   const aCard = card(ALICE, 0, { caps: (o.a ?? PQ) | Cap.sealed });
   const aKey = readB64Card(aCard)!.key;
   const bAnswer = card(BOB, 3, { kind: 'answer', answers: answersOf(aKey), caps: o.b ?? PQ });
