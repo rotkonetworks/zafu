@@ -13,7 +13,7 @@ import { pairId } from './protocol';
 import { SEALED, sealsIn, splitUtf8 } from './session';
 import { readB64Card } from './cards';
 import type { PeopleRoom } from './vault';
-import { BOB, PQ, card, paired } from './test-pair';
+import { ALICE, BOB, PQ, card, paired, person } from './test-pair';
 
 const ON = PQ | Cap.session;
 
@@ -55,9 +55,9 @@ describe('sessions in pair rooms', () => {
       'them: a2',
     ]);
     const mine = alice.thread(pairId('b'))!.items.filter(i => i.mine && i.kind !== 'note');
-    expect(mine.every(i => i.wire?.startsWith(SEALED))).toBe(true);
+    expect(mine.every(i => i.wires?.every(w => w.startsWith(SEALED)))).toBe(true);
     expect(alice.room(pairId('b'))!.pair?.ratcheted).toBe(true);
-    expect(bob.room(pairId('a'))!.pair?.ratchet?.sessions).toHaveLength(1);
+    expect(Object.values(bob.room(pairId('a'))!.pair?.ratchets ?? {})).toHaveLength(1);
   });
 
   test('their card does not say it: lines stay plain', async () => {
@@ -66,7 +66,7 @@ describe('sessions in pair rooms', () => {
     await alice.service.say(pairId('b'), 'plain');
     await turns(1);
     expect(bob.lines(pairId('a'))).toEqual(['them: plain']);
-    expect(alice.thread(pairId('b'))!.items.find(i => i.mine)?.wire).toBeUndefined();
+    expect(alice.thread(pairId('b'))!.items.find(i => i.mine)?.wires).toBeUndefined();
     expect(alice.room(pairId('b'))!.pair?.ratcheted).toBeUndefined();
   });
 
@@ -83,33 +83,32 @@ describe('sessions in pair rooms', () => {
     const { alice, bob, turns } = await sealedPair();
     await bob.service.say(pairId('a'), 'once');
     await turns(1);
-    const wire = bob.thread(pairId('a'))!.items.find(i => i.mine)!.wire!;
-    await bob.service.api.send(pairId('a'), wire, 'action');
+    for (const wire of bob.thread(pairId('a'))!.items.find(i => i.mine && i.kind !== 'note')!
+      .wires!) {
+      await bob.service.api.send(pairId('a'), wire, 'action');
+    }
     await turns(1);
     expect(alice.lines(pairId('b'))).toEqual(['them: once']);
   });
 
-  test('a restored side says hello, and both move to a new session', async () => {
-    const { alice, bob, turns } = await sealedPair();
+  test('a restored side is a new device: both move to it, and talk again', async () => {
+    const { alice, bob, turns, clock, transport } = await sealedPair();
     await alice.service.say(pairId('b'), 'before');
     await turns(1);
-    const first = bob.room(pairId('a'))!.pair!.ratchet!.sessions[0]!.id;
-    // a restore: the room comes back from the backup, its ratchet does not
-    await alice.service.api.updateRoom(pairId('b'), r => ({
-      ...r,
-      pair: { ...r.pair!, ratchet: undefined },
-    }));
-    await bob.service.say(pairId('a'), 'unreadable after the restore');
+    // alice restores onto a new install: her rooms from the backup, a new device secret
+    const again = person('wa', ALICE, transport, clock, true, true);
+    again.restore(alice.rooms());
+    clock.t += 60_000;
+    await again.service.check();
+    await bob.service.check();
+    await bob.service.say(pairId('a'), 'to both of her');
     await turns(2);
-    await bob.service.say(pairId('a'), 'after hello');
-    await turns(2);
-    expect(alice.lines(pairId('b'))).toContain('them: after hello');
-    expect(alice.lines(pairId('b'))).not.toContain('them: unreadable after the restore');
-    await alice.service.say(pairId('b'), 'and back');
+    await again.service.check();
+    expect(again.lines(pairId('b'))).toContain('them: to both of her');
+    await again.service.say(pairId('b'), 'from the new one');
     await turns(1);
-    expect(bob.lines(pairId('a'))).toContain('them: and back');
-    const now = bob.room(pairId('a'))!.pair!.ratchet!;
-    expect(now.sessions[0]!.id).not.toBe(first);
+    await bob.service.check();
+    expect(bob.lines(pairId('a'))).toContain('them: from the new one');
   });
 
   test('a line longer than a sealed record holds goes as several, in order', async () => {
@@ -129,7 +128,7 @@ describe('sessions in pair rooms', () => {
     await p.turns(4);
     expect(p.bob.lines(pairId('a'))).toEqual(['them: early']);
     const mine = p.alice.thread(pairId('b'))!.items.find(i => i.mine && i.kind !== 'note');
-    expect(mine?.wire?.startsWith(SEALED)).toBe(true);
+    expect(mine?.wires?.[0]?.startsWith(SEALED)).toBe(true);
   });
 
   test('a plain line of theirs from before the room sealed still shows', async () => {
@@ -152,14 +151,15 @@ describe('sessions in pair rooms', () => {
       ...r,
       pair: {
         ...r.pair!,
-        ratchet: {
-          ...r.pair!.ratchet!,
-          sessions: r.pair!.ratchet!.sessions.map(s => ({
-            ...s,
-            rk: '00'.repeat(32),
-            recv: undefined,
-          })),
-        },
+        ratchets: Object.fromEntries(
+          Object.entries(r.pair!.ratchets!).map(([id, st]) => [
+            id,
+            {
+              ...st,
+              sessions: st.sessions.map(s => ({ ...s, rk: '00'.repeat(32), recv: undefined })),
+            },
+          ]),
+        ),
       },
     }));
     await bob.service.say(pairId('a'), 'lost in the break');
@@ -170,6 +170,44 @@ describe('sessions in pair rooms', () => {
     await alice.service.say(pairId('b'), 'and back');
     await turns(1);
     expect(bob.lines(pairId('a'))).toContain('them: and back');
+  });
+});
+
+describe('one person on two devices', () => {
+  test('both read what the other side says, and each reads what the other device said', async () => {
+    const { alice, bob, turns, clock, transport } = await sealedPair();
+    const laptop = person('wa', ALICE, transport, clock, true, true);
+    laptop.restore(alice.rooms());
+    const all = async () => {
+      for (let i = 0; i < 2; i++) {
+        clock.t += 60_000;
+        await laptop.service.check();
+        await turns(1);
+      }
+    };
+    await all();
+    await bob.service.say(pairId('a'), 'hello both');
+    await all();
+    expect(alice.lines(pairId('b'))).toContain('them: hello both');
+    expect(laptop.lines(pairId('b'))).toContain('them: hello both');
+    await laptop.service.say(pairId('b'), 'from the laptop');
+    await all();
+    expect(bob.lines(pairId('a'))).toContain('them: from the laptop');
+    expect(alice.lines(pairId('b'))).toContain('me: from the laptop');
+    await alice.service.say(pairId('b'), 'from the phone');
+    await all();
+    expect(bob.lines(pairId('a'))).toContain('them: from the phone');
+    expect(laptop.lines(pairId('b'))).toContain('me: from the phone');
+    // and it keeps working: no device takes the others' sessions
+    for (let i = 0; i < 3; i++) {
+      await bob.service.say(pairId('a'), `b${i}`);
+      await all();
+    }
+    for (const d of [alice, laptop]) {
+      expect(d.lines(pairId('b'))).toEqual(
+        expect.arrayContaining(['them: b0', 'them: b1', 'them: b2']),
+      );
+    }
   });
 });
 

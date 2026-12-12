@@ -198,14 +198,18 @@ export interface PeopleRoom {
     receipts?: boolean;
     /** what they said they read: everything up to `upTo`, said at `at` (seconds) */
     seen?: { upTo: number; at: number };
-    /** the session ratchet (people/session): this device only, never backed up */
-    ratchet?: RatchetState;
+    /** the session ratchets with each other device (people/session): this device only, never backed up */
+    ratchets?: Record<string, RatchetState>;
+    /** the devices said in this room, theirs and yours, by id: key and when last said (seconds) */
+    devices?: Record<string, { key: string; at: number; mine: boolean }>;
+    /** seconds: when this device last said its key here */
+    devAt?: number;
+    /** seconds, by device: when a new session was last offered to it */
+    hellos?: Record<string, number>;
     /** this room seals its lines, for good: a plain line of theirs is not shown */
     ratcheted?: boolean;
     /** seconds: when it began to, so their plain lines from before still show */
     ratchetedAt?: number;
-    /** seconds: when this device last started a session for lines it could not open */
-    helloAt?: number;
   };
 }
 
@@ -304,8 +308,8 @@ export interface ThreadItem {
   next?: number;
   /** ms a line of yours last went to the relay, when it went again (people/delivery) */
   posted?: number;
-  /** a line of yours sealed by the session (people/session): the same bytes on every try */
-  wire?: string;
+  /** a line of yours sealed for each device (people/session): the same bytes on every try */
+  wires?: string[];
 }
 
 export interface Thread {
@@ -440,7 +444,7 @@ export const unreadOf = (t?: Thread): number =>
 // -- backup ----------------------------------------------------------------
 
 const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
-  r.pair?.ratchet ? { ...r, pair: { ...r.pair, ratchet: undefined } } : r;
+  r.pair?.ratchets ? { ...r, pair: { ...r.pair, ratchets: undefined } } : r;
 
 export interface PeopleBackup {
   rooms: PeopleRoom[];

@@ -7,21 +7,38 @@
  * A room seals once its secret is post-quantum (moved to X-Wing, or keyed
  * with MIKE: the handshake builds on it) and their card says `Cap.session`
  * while yours does (the pqSessions experiment). From then on it always
- * seals (`pair.ratcheted`, backed up), and a plain line of theirs is not
- * shown: no one can talk the room back down.
+ * seals (`pair.ratcheted`, backed up), and a plain line of theirs written
+ * after that is not shown: no one can talk the room back down.
  *
- * The ratchet state (`pair.ratchet`) stays on this device, never in a backup:
- * an old copy restored would use a key again. A restored device starts a
- * new session, and says hello when it meets a line it cannot open, so the
- * other side moves too.
+ * Devices. Each install has a secret of its own (never in a backup), and
+ * from it a key per relationship, so two people cannot tell they talk to
+ * the same device. A device says its key in the pair room (`zp2:dev:`, again
+ * every {@link ANNOUNCE_EVERY}); one not heard from in {@link DEVICE_TTL} is
+ * left out. There is a session per pair of devices, theirs and your own
+ * others, and a line goes once to each: `zs2:` + base64url(to ‖ from ‖ line),
+ * so your other devices read what you said. A line waits until their devices
+ * are known.
  *
- * Wire: `zs1:` + base64url(line). The line's text is one kind byte
- * (m: line, a: action, h: hello, never shown) and the words.
+ * The ratchets (`pair.ratchets`) stay on this device, never in a backup: an
+ * old copy restored would use a key again. A restored device is a new device
+ * with a fresh state; lines of a session it cannot open start a new one.
+ *
+ * The line's text is one kind byte (m: line, a: action, h: hello, never
+ * shown) and the words.
  */
 
+import { x25519 } from '@noble/curves/ed25519';
+import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha2';
-import { concatBytes, hexToBytes } from '@noble/hashes/utils';
-import { emptyRatchet, openLine, sealLine, SEAL_OVERHEAD, type RatchetStatics } from '@zafu/pq';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
+import {
+  emptyRatchet,
+  openLine,
+  sealLine,
+  SEAL_OVERHEAD,
+  type RatchetState,
+  type RatchetStatics,
+} from '@zafu/pq';
 import { Cap, cardB64, fromB64url, readCardV2 } from '@repo/wallet/networks/zcash/card-v2';
 import type { RoomMessage } from '@zafu/zirc/room';
 import { xidOf, type RelationshipKeys } from '../state/identity';
@@ -29,7 +46,16 @@ import { securing } from './pair-pq';
 import type { PeopleApi } from './service';
 import type { PeopleRoom, ThreadItem } from './vault';
 
-export const SEALED = 'zs1:';
+export const SEALED = 'zs2:';
+export const DEVICE = 'zp2:dev:';
+
+/** a device says its key again before the relay lets the last one go */
+const ANNOUNCE_EVERY = 20 * 3600;
+/** a device not heard from in this long is not sent to */
+const DEVICE_TTL = 14 * 24 * 3600;
+/** seconds between new sessions offered to a device whose lines do not open here */
+const HELLO_EVERY = 600;
+const ID = 8;
 
 type LineKind = 'msg' | 'action' | 'hello';
 const KIND_BYTE: Record<LineKind, number> = { msg: 0x6d, action: 0x61, hello: 0x68 };
@@ -38,7 +64,7 @@ const dec = new TextDecoder();
 
 /** the most text a sealed line holds in a room whose records hold `bodyChars` */
 export const sealedTextLimit = (bodyChars: number): number =>
-  Math.floor(((bodyChars - SEALED.length) * 3) / 4) - SEAL_OVERHEAD - 1;
+  Math.floor(((bodyChars - SEALED.length) * 3) / 4) - 2 * ID - SEAL_OVERHEAD - 1;
 
 /** text in parts of at most `max` UTF-8 bytes, never splitting a character */
 export const splitUtf8 = (text: string, max: number): string[] => {
@@ -66,16 +92,6 @@ const theirCard = (room: PeopleRoom) => {
   }
 };
 
-/** seconds between hellos to lines this device cannot open */
-const HELLO_EVERY = 600;
-
-/**
- * The room's ratchet; a room that sealed before but has none came back from a
- * backup, so its new state refuses handshakes from before now.
- */
-const stateOf = (r: PeopleRoom, now: number) =>
-  r.pair?.ratchet ?? emptyRatchet(r.pair?.ratcheted ? now : 0);
-
 /** the room seals from now on; when it began, so a plain line of theirs from before still shows */
 const sealedSince = (r: PeopleRoom, now: number) => ({
   ratcheted: true as const,
@@ -97,31 +113,79 @@ export const sealsIn = (room: PeopleRoom, on: boolean): boolean =>
   !securing(room) &&
   (!!room.pair.ratcheted || (on && ((theirCard(room)?.caps ?? 0) & Cap.session) !== 0));
 
-type Keys = Pick<RelationshipKeys, 'kaSeed' | 'kaPublicKey' | 'xid'>;
+const idOf = (key: Uint8Array) => bytesToHex(sha256(key).slice(0, ID));
 
-/** what both sides hold for this room: its secret, both pair keys, both identities in order */
-export const staticsOf = (room: PeopleRoom, keys: Keys): RatchetStatics | undefined => {
-  const peerKa = theirCard(room)?.pairKa;
+/** this device in one relationship: its key, from the install's secret, never the same twice */
+export const deviceKeyOf = (
+  installSecret: Uint8Array,
+  walletId: string,
+  gen: number,
+  j: number,
+): { id: string; priv: Uint8Array; pub: string } => {
+  const priv = hkdf(
+    sha256,
+    installSecret,
+    enc.encode('zafu-device-v1'),
+    enc.encode(`${walletId}\0${gen}\0${j}`),
+    32,
+  );
+  const pub = x25519.getPublicKey(priv);
+  return { id: idOf(pub), priv, pub: bytesToHex(pub) };
+};
+
+type Keys = Pick<RelationshipKeys, 'kaSeed' | 'kaPublicKey' | 'xid'>;
+interface Device {
+  id: string;
+  priv: Uint8Array;
+  pub: string;
+}
+type Known = NonNullable<NonNullable<PeopleRoom['pair']>['devices']>;
+
+/**
+ * What two devices hold for their session: the room's secret with both
+ * relationships' long-lived X25519 (computed from a private key, never only
+ * what is stored), their device keys, and both identities and devices in order.
+ */
+const staticsOf = (
+  room: PeopleRoom,
+  keys: Keys,
+  me: Device,
+  other: { id: string; key: string; mine: boolean },
+): RatchetStatics | undefined => {
+  const peerKa = other.mine ? keys.kaPublicKey : theirCard(room)?.pairKa;
   const peer = room.pair?.peer;
   if (!peerKa || !peer) {
     return undefined;
   }
   const sides = [
-    [keys.xid, keys.kaPublicKey],
-    [xidOf(peer), peerKa],
+    [me.id, me.pub],
+    [other.id, other.key],
   ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
+  const people = [keys.xid, other.mine ? keys.xid : xidOf(peer)].sort();
   return {
-    root: hexToBytes(room.secret),
-    myKa: keys.kaSeed,
-    peerKa: hexToBytes(peerKa),
+    root: hkdf(
+      sha256,
+      concatBytes(hexToBytes(room.secret), x25519.getSharedSecret(keys.kaSeed, hexToBytes(peerKa))),
+      enc.encode('zafu-pair-session-root-v2'),
+      undefined,
+      32,
+    ),
+    myKa: me.priv,
+    peerKa: hexToBytes(other.key),
     bind: sha256(
-      concatBytes(enc.encode('zafu-pair-session-v1'), ...sides.flat().map(h => hexToBytes(h))),
+      concatBytes(
+        enc.encode('zafu-pair-session-v2'),
+        ...people.map(h => hexToBytes(h)),
+        ...sides.flat().map(h => hexToBytes(h)),
+      ),
     ),
   };
 };
 
 export interface SessionDeps {
   relKeys: (walletId: string, gen: number, j: number) => Promise<RelationshipKeys>;
+  /** this install's own secret: the root of its device keys, never backed up */
+  installSecret: () => Promise<Uint8Array>;
   /** the pqSessions experiment, now */
   on: () => Promise<boolean>;
   rand?: (n: number) => Uint8Array;
@@ -132,104 +196,188 @@ export interface SessionDeps {
 /** what the people service asks of a room's lines */
 export interface LineCodec {
   seals: (room: PeopleRoom) => Promise<boolean>;
-  /** seal one line; the room's ratchet moves and is stored before this returns */
+  /**
+   * Seal one line for every device that should read it; the ratchets move and
+   * are stored before this returns. None: their devices are not known yet, so
+   * the line waits.
+   */
   seal: (
     room: PeopleRoom,
     kind: LineKind,
     text: string,
     update: PeopleApi['updateRoom'],
-    /** start a new session: the ones held are not the peer's any more */
-    fresh?: boolean,
-  ) => Promise<string>;
+  ) => Promise<string[]>;
   /**
-   * Their sealed lines among these records, opened. `hello`: answer a session they
-   * started (so its first chain turns), or start a new one when theirs do not open here.
+   * Devices said, and sealed lines for this device, opened. `out`: what to say
+   * back (this device's key when due, answers to sessions started here, new
+   * sessions for devices whose lines do not open here).
    */
   open: (
     room: PeopleRoom,
     records: RoomMessage[],
     me: string,
     update: PeopleApi['updateRoom'],
-  ) => Promise<{ items: ThreadItem[]; hello?: 'answer' | 'restart' }>;
+  ) => Promise<{ items: ThreadItem[]; out: string[] }>;
 }
+
+const wireOf = (to: string, from: string, line: Uint8Array) =>
+  SEALED + cardB64(concatBytes(hexToBytes(to), hexToBytes(from), line));
 
 export const createSessions = (deps: SessionDeps): LineCodec => {
   const rand = deps.rand ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const now = () => Math.floor((deps.now ?? Date.now)() / 1000);
-  const keysOf = (room: PeopleRoom) =>
-    room.signer.j === undefined
-      ? Promise.reject(new Error('a pair room without a relationship'))
-      : deps.relKeys(room.walletId, room.signer.gen, room.signer.j);
+  const ready = async (room: PeopleRoom) => {
+    if (room.signer.j === undefined) {
+      throw new Error('a pair room without a relationship');
+    }
+    const keys = await deps.relKeys(room.walletId, room.signer.gen, room.signer.j);
+    const me = deviceKeyOf(
+      await deps.installSecret(),
+      room.walletId,
+      room.signer.gen,
+      room.signer.j,
+    );
+    return { keys, me };
+  };
+
+  /** the devices a line goes to: theirs and my other ones, heard from lately */
+  const targets = (devices: Known, me: Device, t: number) =>
+    Object.entries(devices)
+      .filter(([id, d]) => id !== me.id && t - d.at <= DEVICE_TTL)
+      .map(([id, d]) => ({ id, ...d }));
+
+  /** a restored room (sealed before, no ratchet here) starts at a floor: old handshakes stay dead */
+  const stateFor = (r: PeopleRoom, id: string, t: number): RatchetState =>
+    r.pair?.ratchets?.[id] ?? emptyRatchet(r.pair?.ratcheted ? t : 0);
+
+  const sealTo = (
+    r: PeopleRoom,
+    ratchets: Record<string, RatchetState>,
+    keys: Keys,
+    me: Device,
+    to: { id: string; key: string; mine: boolean },
+    text: Uint8Array,
+    fresh = false,
+  ): string | undefined => {
+    const st = staticsOf(r, keys, me, to);
+    if (!st) {
+      return undefined;
+    }
+    const out = sealLine(
+      ratchets[to.id] ?? stateFor(r, to.id, now()),
+      st,
+      text,
+      { rand, now },
+      {
+        fresh,
+      },
+    );
+    ratchets[to.id] = out.state;
+    return wireOf(to.id, me.id, out.wire);
+  };
+
+  const line = (kind: LineKind, text: string) =>
+    concatBytes(new Uint8Array([KIND_BYTE[kind]]), enc.encode(text));
 
   return {
     seals: async room => sealsIn(room, await deps.on()),
 
-    seal: async (room, kind, text, update, fresh = false) => {
-      const keys = await keysOf(room);
-      let wire: Uint8Array | undefined;
+    seal: async (room, kind, text, update) => {
+      const { keys, me } = await ready(room);
+      let wires: string[] = [];
       // inside the room's one writer: two lines at once never take the same key
       await update(room.id, r => {
-        const st = staticsOf(r, keys);
-        if (!st || r.secret !== room.secret) {
+        if (r.secret !== room.secret) {
           return r;
         }
-        const out = sealLine(
-          stateOf(r, now()),
-          st,
-          concatBytes(new Uint8Array([KIND_BYTE[kind]]), enc.encode(text)),
-          { rand, now },
-          { fresh },
-        );
-        wire = out.wire;
-        return { ...r, pair: { ...r.pair!, ratchet: out.state, ...sealedSince(r, now()) } };
+        const devices = r.pair?.devices ?? {};
+        const to = targets(devices, me, now());
+        // nothing to send to until they have said a device
+        if (!to.some(d => !d.mine)) {
+          return r;
+        }
+        const ratchets = { ...(r.pair?.ratchets ?? {}) };
+        wires = to.flatMap(d => sealTo(r, ratchets, keys, me, d, line(kind, text)) ?? []);
+        return { ...r, pair: { ...r.pair!, ratchets, ...sealedSince(r, now()) } };
       });
-      if (!wire) {
-        throw new Error('this room cannot seal a line right now');
-      }
-      return SEALED + cardB64(wire);
+      return wires;
     },
 
     open: async (room, records, me, update) => {
       const peer = room.pair?.peer;
-      const sealed = records.filter(m => m.author === peer && m.body.startsWith(SEALED));
-      if (!sealed.length) {
-        return { items: [] };
+      const voices = records.filter(m => m.author === peer || m.author === me);
+      const said = voices.filter(m => m.body.startsWith(DEVICE));
+      const sealed = voices.filter(m => m.body.startsWith(SEALED));
+      const on = sealsIn(room, await deps.on());
+      if (!said.length && !sealed.length && !on) {
+        return { items: [], out: [] };
       }
-      const keys = await keysOf(room);
+      const { keys, me: device } = await ready(room);
       const items: ThreadItem[] = [];
-      let lost = false;
-      let started = false;
-      let hello: 'answer' | 'restart' | undefined;
+      const out: string[] = [];
       await update(room.id, r => {
-        const st = staticsOf(r, keys);
-        if (!st || r.secret !== room.secret) {
+        if (r.secret !== room.secret) {
           return r;
         }
-        let state = stateOf(r, now());
-        let opened = false;
-        for (const m of sealed) {
-          let wire: Uint8Array;
+        const t = now();
+        // the devices said here, each at the latest time it was said
+        const devices: Known = { ...(r.pair?.devices ?? {}) };
+        for (const m of said) {
           try {
-            wire = fromB64url(m.body.slice(SEALED.length));
+            const key = fromB64url(m.body.slice(DEVICE.length));
+            if (key.length !== 32) {
+              continue;
+            }
+            const id = idOf(key);
+            if ((devices[id]?.at ?? -1) < m.ts) {
+              devices[id] = { key: bytesToHex(key), at: m.ts, mine: m.author === me };
+            }
+          } catch {
+            // not a key
+          }
+        }
+        const ratchets = { ...(r.pair?.ratchets ?? {}) };
+        const opened = new Set<string>();
+        const failed = new Set<string>();
+        const started = new Set<string>();
+        for (const m of sealed) {
+          let bytes: Uint8Array;
+          try {
+            bytes = fromB64url(m.body.slice(SEALED.length));
           } catch {
             continue;
           }
-          const out = openLine(state, st, wire, now());
-          if (!out.ok) {
-            // seen and lost are lines this device dealt with; the rest it cannot open
-            lost ||= out.why !== 'seen' && out.why !== 'lost';
+          const to = bytesToHex(bytes.slice(0, ID));
+          const from = bytesToHex(bytes.slice(ID, 2 * ID));
+          const sender = devices[from];
+          // another device's line, or one from a device not said yet (read again next pass)
+          if (to !== device.id || !sender || sender.mine !== (m.author === me)) {
             continue;
           }
-          state = out.state;
-          opened = true;
-          started ||= out.started;
-          const kind = out.plaintext[0];
+          const st = staticsOf(r, keys, device, { id: from, ...sender });
+          if (!st) {
+            continue;
+          }
+          const res = openLine(ratchets[from] ?? stateFor(r, from, t), st, bytes.slice(2 * ID), t);
+          if (!res.ok) {
+            // seen and lost are lines this device dealt with; the rest it cannot open
+            if (res.why !== 'seen' && res.why !== 'lost') {
+              failed.add(from);
+            }
+            continue;
+          }
+          ratchets[from] = res.state;
+          opened.add(from);
+          if (res.started) {
+            started.add(from);
+          }
+          const kind = res.plaintext[0];
           if (kind === KIND_BYTE.msg || kind === KIND_BYTE.action) {
             items.push({
               hash: m.hash,
               author: m.author,
               name: m.name,
-              body: dec.decode(out.plaintext.slice(1)),
+              body: dec.decode(res.plaintext.slice(1)),
               ts: m.ts,
               seq: m.seq,
               epoch: m.epoch,
@@ -238,24 +386,42 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
             });
           }
         }
-        // their session started here: answer, so its first chain turns. Lines of theirs that
-        // do not open here (a restore, a session gone wrong): start a new one, at most every
-        // HELLO_EVERY
-        const due = now() - (r.pair?.helloAt ?? 0) >= HELLO_EVERY;
-        hello = started ? 'answer' : lost && !opened && due ? 'restart' : undefined;
-        if (!opened && !hello) {
-          return r;
+        // this device's key, said when the room seals and again before the relay lets it go
+        const announce = on && t - (r.pair?.devAt ?? 0) >= ANNOUNCE_EVERY;
+        if (announce) {
+          out.push(DEVICE + cardB64(hexToBytes(device.pub)));
+        }
+        // answer a session started here, so its first chain turns; offer a new one to a
+        // device whose lines do not open here, at most every HELLO_EVERY
+        const hellos = { ...(r.pair?.hellos ?? {}) };
+        for (const id of new Set([...started, ...failed])) {
+          const restart = !opened.has(id);
+          if (restart && t - (hellos[id] ?? 0) < HELLO_EVERY) {
+            continue;
+          }
+          const to = devices[id];
+          const w =
+            to && sealTo(r, ratchets, keys, device, { id, ...to }, line('hello', ''), restart);
+          if (w) {
+            out.push(w);
+            if (restart) {
+              hellos[id] = t;
+            }
+          }
         }
         return {
           ...r,
           pair: {
             ...r.pair!,
-            ...(opened ? { ratchet: state, ...sealedSince(r, now()) } : {}),
-            ...(hello === 'restart' ? { helloAt: now() } : {}),
+            devices,
+            ratchets,
+            hellos,
+            ...(announce ? { devAt: t } : {}),
+            ...(opened.size ? sealedSince(r, t) : {}),
           },
         };
       });
-      return { items, hello };
+      return { items, out };
     },
   };
 };

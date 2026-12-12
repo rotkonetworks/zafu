@@ -370,10 +370,11 @@ export const createPeopleService = (
     // back down, and a line they wrote before it sealed still shows
     const sealedAt = rec.pair?.ratcheted ? (rec.pair.ratchetedAt ?? 0) : Infinity;
     const plainOk = (m: { ts: number }) => m.ts < sealedAt;
-    const opened = deps.lines ? await deps.lines.open(rec, msgs, me, updateRoom) : { items: [] };
-    if (opened.hello) {
-      const wire = await deps.lines!.seal(rec, 'hello', '', updateRoom, opened.hello === 'restart');
-      await publish(rec, wire, 'action');
+    const opened = deps.lines
+      ? await deps.lines.open(rec, msgs, me, updateRoom)
+      : { items: [], out: [] };
+    for (const body of opened.out) {
+      await publish(rec, body, 'action');
     }
     const chat = msgs
       .filter(
@@ -537,20 +538,25 @@ export const createPeopleService = (
       }
       // sealed when it leaves, not when it was written: a line written before the room
       // sealed is sealed too. Its bytes are kept at once, so every later try sends them again
-      let wire = draft.wire;
-      if (!wire && deps.lines && (await deps.lines.seals(rec))) {
+      let wires = draft.wires;
+      if (!wires && deps.lines && (await deps.lines.seals(rec))) {
         const kind = draft.kind === 'action' ? 'action' : 'msg';
-        wire = await deps.lines.seal(rec, kind, draft.body, updateRoom);
-        const sealed = wire;
-        await settle(i => ({ ...i, wire: sealed }));
+        const sealed = await deps.lines.seal(rec, kind, draft.body, updateRoom);
+        if (!sealed.length) {
+          // their devices are not known yet: it waits, never goes plain
+          await settle(i => ({ ...i, status: 'waiting', next: now() + SECURING_MS }));
+          return 'checked';
+        }
+        wires = sealed;
+        await settle(i => ({ ...i, wires: sealed }));
       }
-      const { item } = await publish(
-        rec,
-        wire ?? draft.body,
-        draft.kind === 'action' ? 'action' : 'msg',
-      );
+      const kind = draft.kind === 'action' ? 'action' : 'msg';
+      const { item } = await publish(rec, wires?.[0] ?? draft.body, kind);
+      for (const w of wires?.slice(1) ?? []) {
+        await publish(rec, w, kind);
+      }
       // a sealed line is kept as you wrote it, and its bytes for the next say-again
-      await settle(() => (wire ? { ...item, body: draft.body, kind: draft.kind, wire } : item));
+      await settle(() => (wires ? { ...item, body: draft.body, kind: draft.kind, wires } : item));
       return 'sent';
     } catch (e) {
       const refused = e instanceof PeopleNeedsRelay;
@@ -608,11 +614,13 @@ export const createPeopleService = (
             return;
           }
           // a sealed line goes again as the same bytes; a plain one never into a room that seals
-          if (rec.pair?.ratcheted && !it.wire) {
+          if (rec.pair?.ratcheted && !it.wires) {
             continue;
           }
           try {
-            await publish(rec, it.wire ?? againBody(it), 'action');
+            for (const body of it.wires ?? [againBody(it)]) {
+              await publish(rec, body, 'action');
+            }
           } catch {
             break;
           }
@@ -652,7 +660,7 @@ export const createPeopleService = (
       kind,
       mine: true,
       status: 'sending',
-      ...(before?.wire && before.body === body ? { wire: before.wire } : {}),
+      ...(before?.wires && before.body === body ? { wires: before.wires } : {}),
     };
     inFlight.add(local);
     await writeItems(rec, t =>

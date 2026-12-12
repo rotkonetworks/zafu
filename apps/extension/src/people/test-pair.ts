@@ -76,6 +76,8 @@ export const person = (
 ) => {
   let rooms: PeopleRoom[] = [];
   let threads: Record<string, Thread> = {};
+  // this install's own secret: a second device of the same person has another
+  const install = crypto.getRandomValues(new Uint8Array(32));
   const cache = new Map<string, ReturnType<typeof deriveRelationshipKeys>>();
   const relKeys = async (_w: string, gen: number, j: number) => {
     const k = cache.get(`${gen}/${j}`) ?? deriveRelationshipKeys(phrase, gen, j);
@@ -100,7 +102,12 @@ export const person = (
       transport,
       status: () => undefined,
       now: () => clock.t,
-      lines: createSessions({ relKeys, on: async () => sessions, now: () => clock.t }),
+      lines: createSessions({
+        relKeys,
+        installSecret: async () => install,
+        on: async () => sessions,
+        now: () => clock.t,
+      }),
     },
     {
       ...cards.handlers,
@@ -118,6 +125,13 @@ export const person = (
     receipts: (roomId: string, on: boolean) =>
       deliveryOps['pair-receipts']({ roomId, on }, service),
     thread: (id: string) => threads[threadKey({ walletId, id })],
+    /** a second device of this person: its rooms from a backup (never the ratchets) */
+    restore: (from: PeopleRoom[]) => {
+      rooms = structuredClone(from).map(r =>
+        r.pair ? { ...r, pair: { ...r.pair, ratchets: undefined, devAt: undefined } } : r,
+      );
+    },
+    rooms: () => rooms,
     room: (id: string) => rooms.find(r => r.id === id),
     lines: (id: string) =>
       threads[threadKey({ walletId, id })]?.items
@@ -152,5 +166,5 @@ export const paired = async (
       await alice.service.check();
     }
   };
-  return { alice, bob, aCard, bAnswer, aKey, bKey, clock, classical, turns };
+  return { alice, bob, aCard, bAnswer, aKey, bKey, clock, classical, turns, transport };
 };

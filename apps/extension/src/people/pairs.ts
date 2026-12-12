@@ -91,7 +91,9 @@ export const createPairs = (deps: PairDeps) => {
       same && have?.signer.gen === contact.rel!.gen && have.signer.j === contact.rel!.j;
     const sessions = {
       ...(same?.ratcheted ? { ratcheted: true, ratchetedAt: same.ratchetedAt } : {}),
-      ...(sameKeys && same.ratchet ? { ratchet: same.ratchet, helloAt: same.helloAt } : {}),
+      ...(sameKeys
+        ? { ratchets: same.ratchets, devices: same.devices, devAt: same.devAt, hellos: same.hellos }
+        : {}),
     };
     await svc.api.addRoom({
       ...room,

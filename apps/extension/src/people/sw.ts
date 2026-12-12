@@ -22,7 +22,13 @@ import {
 } from '../state/identity';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
-import { readEncryptedWithMigration } from '../state/encrypted-storage';
+import {
+  readEncrypted,
+  readEncryptedWithMigration,
+  writeEncrypted,
+} from '../state/encrypted-storage';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import type { LocalStorageState } from '@repo/storage-chrome/local';
 import type { Contact } from '../state/contacts';
 import { createPairs } from './pairs';
 import { createInvites } from './invites';
@@ -168,6 +174,28 @@ export const askingOf = (rooms: PeopleRoom[]): PeopleAsking[] =>
     return waiting && r.until ? [{ walletId: r.walletId, n: 1, until: r.until }] : [];
   });
 
+const INSTALL_SECRET = 'zidInstallSecret' as keyof LocalStorageState;
+let install: Promise<Uint8Array> | undefined;
+
+/** this install's own secret, made once: never in a backup, so a restore is a new device */
+const installSecret = (): Promise<Uint8Array> =>
+  (install ??= (async () => {
+    const kept = await readEncrypted<string>(localExtStorage, sessionExtStorage, INSTALL_SECRET);
+    if (kept) {
+      return hexToBytes(kept);
+    }
+    const made = crypto.getRandomValues(new Uint8Array(32));
+    if (
+      !(await writeEncrypted(localExtStorage, sessionExtStorage, INSTALL_SECRET, bytesToHex(made)))
+    ) {
+      throw new Error('locked: the install secret cannot be kept');
+    }
+    return made;
+  })()).catch(e => {
+    install = undefined;
+    throw e;
+  });
+
 export const peopleDeps: PeopleDeps = {
   readRooms,
   writeRooms: async rooms => {
@@ -191,7 +219,7 @@ export const peopleDeps: PeopleDeps = {
     }),
   status: s => chrome.storage.session.set({ [PEOPLE_STATUS_KEY]: s }),
   online: () => navigator.onLine,
-  lines: createSessions({ relKeys, on: () => experimentOnNow('pqSessions') }),
+  lines: createSessions({ relKeys, installSecret, on: () => experimentOnNow('pqSessions') }),
 };
 
 export type PeopleOp = (

@@ -205,6 +205,8 @@ const ENCRYPTED_KEYS = new Set<string>([
   'zcashMeApiKey',
   // the person's own proxy login (the address stays plain so the pac holds while locked)
   'netProxyLogin',
+  // this install's own secret: the root of its device keys in pair rooms (people/session)
+  'zidInstallSecret',
 ]);
 
 /** should this storage key be encrypted? */
