@@ -12,18 +12,19 @@ import { discoveryOn } from '../../../config/contact-discovery-relay';
 import {
   devicesStatus,
   displayStatus,
+  featuresStatus,
   networkNames,
   networkStatus,
   peopleStatus,
   securityStatus,
   selectConnectedSiteCount,
   selectUnbackedSeatCount,
-  selectZcashNodeHost,
   selectZcashOpenings,
   selectZignerPaired,
-  zcashStatus,
+  sitesStatus,
   type Status,
 } from './settings-status';
+import { EXPERIMENT_IDS, useExperiments } from '../../../hooks/experiments';
 import { Clipped } from '@repo/ui/components/ui/clipped';
 
 const useSecurityStatus = () => {
@@ -35,16 +36,26 @@ const useSecurityStatus = () => {
   );
 };
 
-const useNetworkStatus = () => {
-  return networkStatus(useDestinationsOn(), useStore(selectConnectedSiteCount));
-};
-
-const useZcashStatus = () =>
-  zcashStatus(
-    useStore(s => selectEnabledNetworks(s).includes('zcash')),
-    useStore(selectZcashNodeHost),
-    useStore(selectZcashOpenings),
+const useNetworkStatus = () =>
+  networkStatus(
+    networkNames(useStore(useShallow(selectEnabledNetworks))),
+    useDestinationsOn(),
+    useStore(s => (selectEnabledNetworks(s).includes('zcash') ? selectZcashOpenings(s) : 0)),
   );
+
+const useSitesStatus = () => sitesStatus(useStore(selectConnectedSiteCount));
+
+/** the page features (passkeys, act as keplr, zafu: links) and the experiments that are on */
+const useFeaturesStatus = () => {
+  const experimentOn = useExperiments();
+  const modes = useStored('capabilityModes');
+  const keplr = useStored('keplrCompat');
+  const links = useStore(s => s.privacy.settings.openZafuLinks);
+  return featuresStatus(
+    [modes?.v?.['passkey'] === 'enabled', keplr?.v === true, links].filter(Boolean).length +
+      EXPERIMENT_IDS.filter(experimentOn).length,
+  );
+};
 
 const usePeopleStatus = () => {
   const zcashOn = useStore(s => selectEnabledNetworks(s).includes('zcash'));
@@ -66,7 +77,6 @@ const useDevicesStatus = () =>
   devicesStatus(
     useStore(s => s.keyRing.keyInfos.length),
     useStore(selectZignerPaired),
-    networkNames(useStore(useShallow(selectEnabledNetworks))),
   );
 
 const GROUPS: readonly {
@@ -82,16 +92,23 @@ const GROUPS: readonly {
     useStatus: useSecurityStatus,
   },
   {
+    id: 'devices',
+    title: 'wallets',
+    href: PopupPath.SETTINGS_DEVICES,
+    useStatus: useDevicesStatus,
+  },
+  {
     id: 'network',
-    title: 'network',
+    title: 'networks',
     href: PopupPath.SETTINGS_NETWORK,
     useStatus: useNetworkStatus,
   },
+  { id: 'sites', title: 'sites', href: PopupPath.SETTINGS_SITES, useStatus: useSitesStatus },
   {
-    id: 'zcash',
-    title: 'zcash',
-    href: PopupPath.SETTINGS_ZCASH_NETWORK,
-    useStatus: useZcashStatus,
+    id: 'features',
+    title: 'features',
+    href: PopupPath.SETTINGS_FEATURES,
+    useStatus: useFeaturesStatus,
   },
   { id: 'people', title: 'people', href: PopupPath.SETTINGS_PEOPLE, useStatus: usePeopleStatus },
   {
@@ -99,12 +116,6 @@ const GROUPS: readonly {
     title: 'display',
     href: PopupPath.SETTINGS_DISPLAY,
     useStatus: useDisplayStatus,
-  },
-  {
-    id: 'devices',
-    title: 'wallets and devices',
-    href: PopupPath.SETTINGS_DEVICES,
-    useStatus: useDevicesStatus,
   },
 ];
 
@@ -141,16 +152,24 @@ const GroupCard = ({ g }: { g: (typeof GROUPS)[number] }) => {
   );
 };
 
-/** settings index: six groups, each organised around who sees what. lock lives in the accounts sheet. */
-export const Settings = () => (
-  <SettingsScreen title='settings' backPath={false}>
-    <div className='flex flex-col gap-2'>
-      {GROUPS.map(g => (
-        <GroupCard key={g.id} g={g} />
-      ))}
-      <p className='mt-1 text-center text-[11px] text-fg-dim'>
-        zafu {chrome.runtime.getManifest().version} · rotko networks
-      </p>
-    </div>
-  </SettingsScreen>
-);
+/** settings index: seven groups, each organised around who sees what. lock lives in the accounts sheet. */
+export const Settings = () => {
+  const navigate = usePopupNav();
+  return (
+    <SettingsScreen title='settings' backPath={false}>
+      <div className='flex flex-col gap-2'>
+        {GROUPS.map(g => (
+          <GroupCard key={g.id} g={g} />
+        ))}
+        <button
+          type='button'
+          data-preload={PopupPath.SETTINGS_ABOUT}
+          onClick={() => navigate(PopupPath.SETTINGS_ABOUT)}
+          className='mt-1 self-center text-[11px] text-fg-dim hover:text-fg-muted'
+        >
+          zafu {chrome.runtime.getManifest().version} · rotko networks
+        </button>
+      </div>
+    </SettingsScreen>
+  );
+};

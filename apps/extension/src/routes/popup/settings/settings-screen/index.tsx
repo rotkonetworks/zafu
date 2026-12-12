@@ -6,11 +6,13 @@ import { RowGroup } from '@repo/ui/components/ui/row';
 /** the six settings groups and their kanji, shared by the index cards and every header */
 export const CATEGORY_MARKS = {
   security: { mark: '守', tone: 'text-hanko', tagline: 'only you can open or sign' },
+  devices: { mark: '器', tone: 'text-fg-muted', tagline: 'what holds your keys' },
   network: { mark: '道', tone: 'text-fg-high', tagline: 'who sees you online' },
+  sites: { mark: '門', tone: 'text-fg-muted', tagline: 'what a site may ask' },
+  features: { mark: '技', tone: 'text-fg-muted', tagline: 'what zafu does, one switch each' },
   zcash: { mark: '秘', tone: 'text-zigner-gold', tagline: 'what your zcash node learns' },
   people: { mark: '人', tone: 'text-fg-muted', tagline: 'who can find you' },
   display: { mark: '見', tone: 'text-fg-muted', tagline: '' },
-  devices: { mark: '器', tone: 'text-fg-muted', tagline: '' },
 } as const;
 
 export type SettingsCategory = keyof typeof CATEGORY_MARKS;

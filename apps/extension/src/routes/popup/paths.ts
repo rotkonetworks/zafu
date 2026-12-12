@@ -117,6 +117,7 @@ export enum PopupPath {
   SETTINGS_CONNECT_DEVICE = '/settings/connect-device',
   /** old networks menu: redirects; `?network=zcash|penumbra` opens that node sheet */
   SETTINGS_NETWORKS = '/settings/networks',
+  /** what zafu does, one switch each */
   SETTINGS_FEATURES = '/settings/features',
   SETTINGS_WALLETS = '/settings/wallets',
   SETTINGS_ABOUT = '/settings/about',
@@ -126,16 +127,19 @@ export enum PopupPath {
   SETTINGS_ADD_VIEWING_KEY = '/settings/add-viewing-key',
   SETTINGS_CHANGE_PASSWORD = '/settings/change-password',
 
-  // the six settings groups, each one screen organised around who sees what
+  // the settings groups, each one screen organised around who sees what
   SETTINGS_SECURITY = '/settings/security',
   SETTINGS_NETWORK = '/settings/network',
-  /** the zcash group */
+  /** connected sites, what they may ask, where approvals open */
+  SETTINGS_SITES = '/settings/sites',
+  /** the kinds of request a site may make at all */
+  SETTINGS_SITE_ASKS = '/settings/sites/asks',
   SETTINGS_ZCASH_NETWORK = '/settings/networks/zcash',
   SETTINGS_PEOPLE = '/settings/people',
   SETTINGS_DISPLAY = '/settings/display',
   /** `?sheet=node` opens the node picker, `?chain=<CosmosChainId>` that chain's sheet */
   SETTINGS_PENUMBRA_NETWORK = '/settings/networks/penumbra',
-  /** wallets and devices */
+  /** wallets and signers */
   SETTINGS_DEVICES = '/settings/devices',
   SETTINGS_REMOVE_WALLET = '/settings/remove-wallet',
   /** "everything zafu talks to" - every known destination, grouped by

@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-vi.mock('@repo/storage-chrome/local', () => ({ localExtStorage: {} }));
-vi.mock('@repo/storage-chrome/origin', () => ({ getAllPermissions: vi.fn() }));
-vi.mock('./capability-modes', () => ({ getCapabilityMode: vi.fn() }));
-
-import { passkeyOffered } from './passkey-offer';
+import { offerFrom, passkeyOffered } from './passkey-offer';
 import type { OriginPermissions } from '@repo/storage-chrome/capabilities';
 
 const site = (origin: string, granted: string[]) =>
@@ -39,5 +35,17 @@ describe('the passkey panel opens only where zafu would show a screen', () => {
 
   it('for a new passkey once passkeys are on', () => {
     expect(passkeyOffered('create', 'https://any.example', 'any.example', on())).toBe(true);
+  });
+
+  it('reads only a decided switch and well-formed site records from storage', () => {
+    expect(offerFrom(undefined, undefined)).toEqual({ enabled: false, sites: [] });
+    expect(offerFrom({ passkey: 'unset' }, 'junk').enabled).toBe(false);
+    const read = offerFrom({ passkey: 'enabled' }, [
+      null,
+      { origin: 1 },
+      site('https://a.example', ['passkey']),
+    ]);
+    expect(read.enabled).toBe(true);
+    expect(read.sites.map(p => p.origin)).toEqual(['https://a.example']);
   });
 });

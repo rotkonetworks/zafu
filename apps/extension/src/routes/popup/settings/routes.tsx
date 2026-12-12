@@ -16,7 +16,7 @@ const NODE_SCREENS: Record<string, PopupPath> = {
 const OldNetworks = () => {
   const [params] = useSearchParams();
   const node = NODE_SCREENS[params.get('network') ?? ''];
-  return <Navigate replace to={node ? `${node}?sheet=node` : PopupPath.SETTINGS_DEVICES} />;
+  return <Navigate replace to={node ? `${node}?sheet=node` : PopupPath.SETTINGS_NETWORK} />;
 };
 
 /** an old path into its new home, keeping its query (`?sheet=`, `?id=`) */
@@ -24,13 +24,13 @@ const Moved = ({ to }: { to: PopupPath }) => (
   <Navigate replace to={`${to}${useLocation().search}`} />
 );
 
-/** paths from before the six groups: saved back stacks and links still land */
+/** paths from before the groups: saved back stacks and links still land */
 const MOVED: Record<string, PopupPath> = {
   '/settings/privacy': PopupPath.SETTINGS_NETWORK,
   '/settings/privacy/home': PopupPath.SETTINGS_NETWORK,
   '/settings/privacy/connections': PopupPath.SETTINGS_CONNECTIONS,
-  '/settings/networks/home': PopupPath.SETTINGS_DEVICES,
-  '/settings/networks/all': PopupPath.SETTINGS_DEVICES,
+  '/settings/networks/home': PopupPath.SETTINGS_NETWORK,
+  '/settings/networks/all': PopupPath.SETTINGS_NETWORK,
   '/settings/security-backup': PopupPath.SETTINGS_SECURITY,
   '/settings/devices/all': PopupPath.SETTINGS_DEVICES,
 };
@@ -39,6 +39,8 @@ const SCREENS: [PopupPath, Parameters<typeof screen>[0]][] = [
   [PopupPath.SETTINGS, 'settingsMain'],
   [PopupPath.SETTINGS_SECURITY, 'settingsSecurityHome'],
   [PopupPath.SETTINGS_NETWORK, 'settingsNetwork'],
+  [PopupPath.SETTINGS_SITES, 'settingsSites'],
+  [PopupPath.SETTINGS_SITE_ASKS, 'settingsSiteAsks'],
   [PopupPath.SETTINGS_ZCASH_NETWORK, 'settingsZcashNetwork'],
   [PopupPath.SETTINGS_PEOPLE, 'settingsPeople'],
   [PopupPath.SETTINGS_DISPLAY, 'settingsDisplay'],

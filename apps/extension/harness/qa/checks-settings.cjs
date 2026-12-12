@@ -258,6 +258,8 @@ module.exports = {
           '/settings/networks/zcash',
           '/settings/security',
           '/settings/network',
+          '/settings/sites',
+          '/settings/features',
           '/settings/people',
           '/settings/network/connections',
         ]) {
@@ -347,21 +349,19 @@ module.exports = {
         }
         const pagesOff = pages.every(p => /is off/.test(p));
 
-        const about = await z.open('/settings/about', 'popup.html', 2000);
-        await about.getByText('experimental features').first().click();
-        await about.waitForTimeout(700);
+        const about = await z.open('/settings/features', 'popup.html', 2000);
         await c.shot(about, 'sheet');
-        const switches = await about.locator('[role=dialog] [role=switch]').count();
+        const switches = await about.locator('[role=switch]').count();
         const voteOn = await L.toggle(about, 'vote', true);
         await about.close();
         const after = await tools();
 
         const prodOk = !TILES.test(before) && /vote is off/.test(typed) && pagesOff;
         const betaOk = /vote/.test(before) && !/vote is off/.test(typed) && !pagesOff;
-        const ok = (beta ? betaOk : prodOk) && switches >= 7 && voteOn && /\bvote\b/.test(after);
+        const ok = (beta ? betaOk : prodOk) && switches >= 10 && voteOn && /\bvote\b/.test(after);
         return {
           status: ok ? 'pass' : 'fail',
-          note: `${beta ? 'beta' : 'prod'}: tools "${before.slice(0, 90)}"; /vote typed: "${typed.slice(0, 50)}"; ${pages.join('; ')}; sheet has ${switches} switches; vote turned on -> tools "${after.slice(0, 90)}" (${c.dir}/sheet.png)`,
+          note: `${beta ? 'beta' : 'prod'}: tools "${before.slice(0, 90)}"; /vote typed: "${typed.slice(0, 50)}"; ${pages.join('; ')}; features has ${switches} switches; vote turned on -> tools "${after.slice(0, 90)}" (${c.dir}/sheet.png)`,
         };
       } finally {
         await z.close();

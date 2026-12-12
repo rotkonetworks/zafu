@@ -156,12 +156,7 @@ module.exports = {
         };
         const off0 = await has();
         await z.set({ enabledNetworks: ['zcash', 'penumbra'] });
-        const st = await z.open('/settings/networks/penumbra', 'popup.html', 2000);
-        await st
-          .getByRole('button', { name: /^ibc chains/ })
-          .first()
-          .click();
-        await st.waitForTimeout(800);
+        const st = await z.open('/settings/features', 'popup.html', 2000);
         const on = await L.toggle(st, 'act as keplr', true);
         await c.shot(st, 'toggle');
         const on1 = await has();

@@ -35,15 +35,15 @@ const land = async (from: string): Promise<string> => {
   return out;
 };
 
-describe('settings paths from before the six groups', () => {
+describe('settings paths from before the groups', () => {
   afterEach(() => vi.clearAllMocks());
 
   it.each([
     ['/settings/privacy', PopupPath.SETTINGS_NETWORK],
     ['/settings/privacy/home', PopupPath.SETTINGS_NETWORK],
     ['/settings/privacy/connections', PopupPath.SETTINGS_CONNECTIONS],
-    ['/settings/networks', PopupPath.SETTINGS_DEVICES],
-    ['/settings/networks/all', PopupPath.SETTINGS_DEVICES],
+    ['/settings/networks', PopupPath.SETTINGS_NETWORK],
+    ['/settings/networks/all', PopupPath.SETTINGS_NETWORK],
     ['/settings/security-backup', PopupPath.SETTINGS_SECURITY],
     ['/settings/devices/all', PopupPath.SETTINGS_DEVICES],
   ])('%s lands on %s', async (from, to) => {
@@ -61,7 +61,7 @@ describe('settings paths from before the six groups', () => {
 
   it('keeps every zafu: settings link name, each at its new home', () => {
     expect(SCREENS['settings/privacy']).toBe(PopupPath.SETTINGS_NETWORK);
-    expect(SCREENS['settings/networks']).toBe(PopupPath.SETTINGS_DEVICES);
+    expect(SCREENS['settings/networks']).toBe(PopupPath.SETTINGS_NETWORK);
     expect(SCREENS['settings/networks/zcash']).toBe(PopupPath.SETTINGS_ZCASH_NETWORK);
     expect(SCREENS['settings/networks/penumbra']).toBe(PopupPath.SETTINGS_PENUMBRA_NETWORK);
     expect(SCREENS['settings/security']).toBe(PopupPath.SETTINGS_SECURITY);

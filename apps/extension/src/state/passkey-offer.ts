@@ -1,41 +1,31 @@
-import { localExtStorage } from '@repo/storage-chrome/local';
 import type { OriginPermissions } from '@repo/storage-chrome/capabilities';
-import { getAllPermissions } from '@repo/storage-chrome/origin';
-import { getCapabilityMode } from './capability-modes';
 
 /**
- * Whether zafu has anything to offer a page's passkey call, answered without
- * an await so the side panel can open inside the click that asked. The
- * intercept wraps WebAuthn on every page, and a panel that opens on a site zafu
- * holds nothing for (or with passkeys off) reads as zafu watching what people
- * type. This mirror only decides the panel; the worker's own checks still
- * decide the answer. Until it is seeded (a cold worker), it says no and an
- * approval falls back to a window.
+ * Whether zafu has anything to offer a page's passkey call. The intercept wraps
+ * WebAuthn on every page, and a zafu screen on a site it holds nothing for (or
+ * with passkeys off) reads as zafu watching what people type, beside their own
+ * password manager. The page's bridge answers this from storage before it asks
+ * the worker at all, so a cold worker is never woken for nothing; the worker's
+ * own checks still decide the answer.
  */
-interface Offer {
+export interface PasskeyOffer {
   enabled: boolean;
   sites: readonly OriginPermissions[];
 }
 
-let offer: Offer = { enabled: false, sites: [] };
-
-const refresh = (): void => {
-  void Promise.all([getCapabilityMode('passkey'), getAllPermissions()])
-    .then(([mode, sites]) => {
-      offer = { enabled: mode === 'enabled', sites };
-    })
-    .catch(() => undefined);
-};
-
-/** Call once at service-worker startup. */
-export const initPasskeyOffer = (): void => {
-  refresh();
-  try {
-    localExtStorage.addListener(() => refresh());
-  } catch {
-    // no storage listener: the seeded value still serves
-  }
-};
+/** the plain stored values the bridge reads: `capabilityModes` and `knownSites` */
+export const offerFrom = (modes: unknown, sites: unknown): PasskeyOffer => ({
+  enabled: (modes as { passkey?: unknown } | undefined)?.passkey === 'enabled',
+  sites: Array.isArray(sites)
+    ? (sites as unknown[]).filter(
+        (s): s is OriginPermissions =>
+          typeof s === 'object' &&
+          s !== null &&
+          typeof (s as { origin?: unknown }).origin === 'string' &&
+          Array.isArray((s as { granted?: unknown }).granted),
+      )
+    : [],
+});
 
 const hostOf = (origin: string): string => {
   try {
@@ -55,11 +45,11 @@ export const passkeyOffered = (
   kind: 'create' | 'get',
   origin: string,
   rpId: string,
-  current: Offer = offer,
+  offer: PasskeyOffer,
 ): boolean =>
-  current.enabled &&
+  offer.enabled &&
   (kind === 'create' ||
-    current.sites.some(p =>
+    offer.sites.some(p =>
       p.origin === origin
         ? p.granted.includes('passkey') || p.granted.includes('connect')
         : p.granted.includes('passkey') && underRpId(p.origin, rpId),

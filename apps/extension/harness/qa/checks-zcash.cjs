@@ -166,7 +166,12 @@ module.exports = {
         both: ['zcash', 'penumbra'],
       })) {
         await z.set({ enabledNetworks: net });
-        for (const r of ['/settings', '/settings/devices', '/settings/wallets']) {
+        for (const r of [
+          '/settings',
+          '/settings/devices',
+          '/settings/network',
+          '/settings/wallets',
+        ]) {
           const pg = await z.open(r, 'popup.html', 2000);
           out[`${k} ${r}`] = L.flat(await L.text(pg));
           await c.shot(pg, `${k}${r.replace(/\//g, '_')}`);
@@ -181,11 +186,13 @@ module.exports = {
         .filter(([, t]) => IBC.test(t))
         .map(([k, t]) => `${k}: ${t.match(IBC)[0]}`);
       const penOff = /penumbra/.test(
-        out['zcashOnly /settings'] + out['zcashOnly /settings/devices'],
+        out['zcashOnly /settings'] +
+          out['zcashOnly /settings/devices'] +
+          out['zcashOnly /settings/network'],
       );
       return {
         status: !ibc.length && !penOff ? 'pass' : 'fail',
-        note: `settings home + wallets and devices + wallets, zcash-only and zcash+penumbra: ibc chain names ${ibc.length ? ibc.join('; ') : 'none'}; penumbra named while off: ${penOff} (${c.dir}/texts.json)`,
+        note: `settings home + wallets + networks + wallet list, zcash-only and zcash+penumbra: ibc chain names ${ibc.length ? ibc.join('; ') : 'none'}; penumbra named while off: ${penOff} (${c.dir}/texts.json)`,
       };
     },
   },

@@ -29,6 +29,8 @@ export const popupScreens = {
   settingsDisplay: () => import('./settings/settings-display').then(m => m.SettingsDisplay),
   settingsContacted: () => import('./settings/settings-contacted').then(m => m.SettingsContacted),
   settingsFeatures: () => import('./settings/settings-features').then(m => m.SettingsFeatures),
+  settingsSites: () => import('./settings/settings-sites').then(m => m.SettingsSites),
+  settingsSiteAsks: () => import('./settings/settings-site-asks').then(m => m.SettingsSiteAsks),
   settingsChangePassword: () =>
     import('./settings/settings-change-password').then(m => m.SettingsChangePassword),
   forgotPassword: () => import('./forgot-password').then(m => m.ForgotPassword),

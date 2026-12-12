@@ -17,8 +17,23 @@
 import '../net/egress-install-lite';
 
 import { passkeyMessage, passkeyPageResult, promptCooldown, recentHand } from './passkey-wire';
+import { offerFrom, passkeyOffered, type PasskeyOffer } from '../state/passkey-offer';
 
 const CHANNEL = 'zafu-passkey';
+
+// read here, not in the worker: a worker that slept would answer late and
+// miss the click, and with nothing to offer it is never woken at all
+const readOffer = (): Promise<PasskeyOffer> =>
+  chrome.storage.local
+    .get(['capabilityModes', 'knownSites'])
+    .then(r => offerFrom(r['capabilityModes'], r['knownSites']))
+    .catch(() => offerFrom(undefined, undefined));
+let offer = readOffer();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && ('capabilityModes' in changes || 'knownSites' in changes)) {
+    offer = readOffer();
+  }
+});
 
 const cooldown = promptCooldown();
 const hand = recentHand();
@@ -61,8 +76,10 @@ window.addEventListener('message', (ev: MessageEvent) => {
   if (ev.source !== window || !isPasskeyRequest(ev.data)) {
     return;
   }
-  const { id, kind, payload } = ev.data;
+  void relay(ev.data);
+});
 
+async function relay({ id, kind, payload }: PasskeyWireRequest): Promise<void> {
   // a missing `result` is "wallet unavailable" on the other side, which falls
   // back to the platform authenticator - never a silent hang.
   const respond = (result?: unknown) =>
@@ -70,6 +87,20 @@ window.addEventListener('message', (ev: MessageEvent) => {
 
   // only the fields this kind uses, with `type` set here - never the page's
   const message = passkeyMessage(kind, payload);
+  if (
+    message &&
+    !passkeyOffered(
+      kind === 'create' ? 'create' : 'get',
+      window.location.origin,
+      String(message['rpId']),
+      await offer,
+    )
+  ) {
+    // passkeys off, or a sign-in on a site zafu holds no passkey for: the page
+    // goes on to the browser or a password manager, and zafu shows nothing
+    respond(undefined);
+    return;
+  }
   // a passkey screen follows a click on the page (or is this page's one free
   // sign-in), and not while the page is waiting out a "not now"; activation
   // is per frame, so this world sees the page's own click
@@ -111,4 +142,4 @@ window.addEventListener('message', (ev: MessageEvent) => {
       console.info(`[zafu] passkey ${kind} left to the browser: zafu did not answer ·`, e);
       respond(undefined);
     });
-});
+}

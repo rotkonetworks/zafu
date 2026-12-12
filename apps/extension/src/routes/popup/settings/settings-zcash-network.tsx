@@ -214,7 +214,7 @@ const ZcashOff = () => {
   const navigate = usePopupNav();
   const { explainProps, sheet } = useExplain();
   return (
-    <SettingsScreen title='zcash' category='zcash' home backPath={PopupPath.SETTINGS}>
+    <SettingsScreen title='zcash' category='zcash' home backPath={PopupPath.SETTINGS_NETWORK}>
       <Section>
         <Row
           type='value'
@@ -295,7 +295,7 @@ const ZcashOn = () => {
             : 'up to date';
 
   return (
-    <SettingsScreen title='zcash' category='zcash' home backPath={PopupPath.SETTINGS}>
+    <SettingsScreen title='zcash' category='zcash' home backPath={PopupPath.SETTINGS_NETWORK}>
       <div className='flex flex-col gap-4'>
         <Section title='node'>
           <div className='relative flex h-[58px] items-center gap-3 px-3.5'>

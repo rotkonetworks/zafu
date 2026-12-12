@@ -265,16 +265,30 @@ export const SETTINGS_EXPLAIN = {
       { label: 'every time', text: 'the password is asked every single time, no exceptions' },
     ],
   },
-  'devices.actAsKeplr': {
+  'features.passkeys': {
+    blurb:
+      'zafu as a passkey for the sites you choose, made from your recovery phrase. every sign-in still takes a tap in zafu.',
+    on: 'a site asking to make a passkey is offered zafu; sign-ins go to zafu only where it holds one',
+    off: "no page reaches zafu's passkeys; the browser or your password manager answers. a site can still tell zafu is installed.",
+  },
+  'features.actAsKeplr': {
     blurb: 'answers cosmos sites that only know the window.keplr api, as if zafu were keplr.',
     on: 'those sites can connect to zafu; takes effect on the next page load',
     off: 'those sites see no wallet from zafu; a real keplr extension, if installed, is left untouched',
   },
-  'about.experiments': {
+  'features.experiments': {
     blurb:
       'what is built but not yet proven on real devices, with real counterparties or with real funds. each has its own switch.',
     on: 'it shows where it belongs; all are on by default in the beta build',
     off: 'it is off in the code too: no screen, link or page of it opens',
+  },
+  'sites.asks': {
+    blurb: 'whether zafu offers this to sites at all. each site still asks for its own permission.',
+    states: [
+      { label: 'ask', text: 'the first site to ask brings one question, then it is on or off' },
+      { label: 'on', text: 'sites go straight to their own permission request' },
+      { label: 'off', text: 'zafu declines for every site, without asking' },
+    ],
   },
 } as const satisfies Record<string, Explain>;
 

@@ -52,7 +52,7 @@ export const ExperimentPage = ({ id, children }: { id: Experiment; children: Rea
     children
   ) : (
     <p className='min-h-screen bg-canvas p-8 text-body text-fg-muted'>
-      {EXPERIMENTS[id].label} is off · an experiment, in zafu&apos;s settings › about
+      {EXPERIMENTS[id].label} is off · an experiment, in zafu&apos;s settings › features
     </p>
   );
 };
