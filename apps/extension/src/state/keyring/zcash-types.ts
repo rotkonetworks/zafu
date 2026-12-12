@@ -30,6 +30,7 @@ export interface ChainTip {
 
 export interface Utxo {
   address: string;
+  /** display byte order on every backend, as the transparent builders take it */
   txid: Uint8Array;
   outputIndex: number;
   script: Uint8Array;
