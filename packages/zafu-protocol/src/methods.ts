@@ -178,8 +178,8 @@ export type ZafuZidPubkeyResponse =
       falconed?: Hex;
       /**
        * falconed signature (context {@link ZAFU_FALCONED_CONTEXT}) over
-       * `pqKeyAuthMessage(SITE_KEYS_SUITE, origin, 0, pubkey ‖ pq_pubkey ‖ ka ‖ mike)`
-       * (absent keys left out): the falconed key vouches for the site's others.
+       * `pqKeyAuthMessage(SITE_KEYS_SUITE, origin, 0, siteKeysVouched(keys))`:
+       * the falconed key vouches for the site's others.
        */
       falconed_sig?: Hex;
       /**
@@ -312,6 +312,35 @@ export const ZAFU_SIGN_PQ_SUITE = 'zafu-sign-v1';
 export const SITE_KEYS_SUITE = 'zafu-site-keys-v1';
 /** the suite `falconed_bind` binds the falconed key to the site key under */
 export const SITE_FALCONED_SUITE = 'zafu-site-falconed-v1';
+
+/**
+ * The keys `falconed_sig` vouches for, framed so no bytes can move between
+ * fields: for each of pubkey, pq_pubkey, ka, mike that is present, in that
+ * order, `tag (1..4) ‖ u16 big-endian length ‖ key`. The suite and origin are
+ * framed around it by pqKeyAuthMessage.
+ */
+export const siteKeysVouched = (keys: {
+  pubkey: string;
+  pq_pubkey?: string;
+  ka?: string;
+  mike?: string;
+}): Uint8Array => {
+  const out: number[] = [];
+  [keys.pubkey, keys.pq_pubkey, keys.ka, keys.mike].forEach((hex, i) => {
+    if (hex === undefined) {
+      return;
+    }
+    if (!/^(?:[0-9a-fA-F]{2})*$/.test(hex)) {
+      throw new TypeError('site key is not hex');
+    }
+    const n = hex.length / 2;
+    out.push(i + 1, n >> 8, n & 0xff);
+    for (let j = 0; j < hex.length; j += 2) {
+      out.push(Number.parseInt(hex.slice(j, j + 2), 16));
+    }
+  });
+  return Uint8Array.from(out);
+};
 
 /** the suite `mike_sig` is made under (zafu_zid_pubkey) */
 export const CONNECT_MIKE_SUITE = 'mike-r1-connect-v1';

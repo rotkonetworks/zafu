@@ -22,6 +22,7 @@ export {
   ZAFU_SIGN_PQ_SUITE,
   SITE_KEYS_SUITE,
   SITE_FALCONED_SUITE,
+  siteKeysVouched,
   isZafuError,
   type ZafuApi,
   type ZafuMethod,

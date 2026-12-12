@@ -842,11 +842,11 @@ export const siteFalconedSeed = (
   origin: string,
   pref?: ZidSitePreference,
   zidIndex = 0,
-): Uint8Array => {
+): { seed: Uint8Array; sitePublicKey: Uint8Array } => {
   const kp = zidKeypairFor(mnemonic, origin, pref, zidIndex);
   const seed = hkdfLabel(kp.privateKey, 'zafu-site-falconed-v1');
   kp.privateKey.fill(0);
-  return seed;
+  return { seed, sitePublicKey: kp.publicKey };
 };
 
 /**

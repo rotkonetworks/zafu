@@ -35,6 +35,7 @@ import {
   CONNECT_MIKE_SUITE,
   SITE_FALCONED_SUITE,
   SITE_KEYS_SUITE,
+  siteKeysVouched,
 } from '@zafu/protocol';
 import { ENCRYPTION_PUBLIC_METHODS } from './zafu-method-names';
 import { sealXWing, openXWing, XWING_LENGTHS, pqKeyAuthMessage } from '@zafu/pq';
@@ -425,15 +426,21 @@ const handleZidPubkey = async (origin: string): Promise<ZafuZidPubkeyResponse> =
         privateKey,
       ),
     );
-    // the site's falconed key (post-quantum contacts on): it vouches for the
+    // the site's falconed key (given to this site, state/site-pq): it vouches for the
     // site's other keys, and the site key vouches for it
     let falconed: { falconed: string; falconed_sig: string; falconed_bind: string } | undefined;
-    if (mike) {
+    const { siteGetsFalconed } = await import('../../state/site-pq');
+    if (await siteGetsFalconed(origin)) {
       const { falconedPublicKey, falconedSign } = await import('../../state/falconed');
-      const seed = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
+      const { seed } = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
       try {
         const key = bytesToHex(await falconedPublicKey(seed));
-        const keys = hexToBytes(bytesToHex(publicKey) + pq_pubkey + ka.publicKey + mike.mike);
+        const keys = siteKeysVouched({
+          pubkey: bytesToHex(publicKey),
+          pq_pubkey,
+          ka: ka.publicKey,
+          ...(mike ? { mike: mike.mike } : {}),
+        });
         falconed = {
           falconed: key,
           falconed_sig: bytesToHex(

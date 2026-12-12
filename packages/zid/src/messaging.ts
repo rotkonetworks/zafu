@@ -63,7 +63,9 @@ export interface ZidRecipient {
    * ed25519 signature (hex) by `pubkey` authenticating pq_pubkey. `encryptFor`
    * verifies it before using the PQ path and refuses a key that fails. When a
    * recipient is relayed from a peer, carry this (and `pq_epoch` + `origin`)
-   * alongside pq_pubkey.
+   * alongside pq_pubkey, and `ka`, `mike` and the three falconed fields
+   * whenever `falconed` is present: its signature covers them, so a relay that
+   * drops one makes the recipient refused.
    */
   pq_sig?: string;
   /** rotation epoch pq_pubkey was derived at; pass to `decryptFrom` to open. */

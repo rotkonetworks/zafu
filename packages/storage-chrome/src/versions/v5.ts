@@ -71,6 +71,8 @@ type LOCAL = {
   betaFeatures?: boolean;
   /** each experiment on or off; unset: betaFeatures, else on in the beta build only */
   experiments?: Partial<Record<string, boolean>>;
+  /** the origins given a site falconed key; once given, always given (state/site-pq) */
+  zidPqSites?: string[];
   /** the person's own Hyperliquid derivation path; unset: the wallet's one evm key */
   hyperliquidPath?: string;
   /**

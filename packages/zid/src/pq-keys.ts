@@ -12,7 +12,7 @@
 import { ed25519 } from '@noble/curves/ed25519';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { pqKeyAuthMessage } from '@zafu/pq';
-import { SITE_FALCONED_SUITE, SITE_KEYS_SUITE } from '@zafu/protocol';
+import { SITE_FALCONED_SUITE, SITE_KEYS_SUITE, siteKeysVouched } from '@zafu/protocol';
 import { ZafuError } from './errors';
 
 /** zafu's falconed wasm, as its module exports it (zcli crates/falconed-wasm) */
@@ -71,10 +71,6 @@ export const localFalconedPins = (): FalconedPins => {
   };
 };
 
-/** the keys a site's falconed signature vouches for, in their fixed order (absent ones left out) */
-export const vouchedKeys = (r: FalconedKeys): Uint8Array =>
-  hexToBytes((r.pubkey ?? '') + (r.pq_pubkey ?? '') + (r.ka ?? '') + (r.mike ?? ''));
-
 /**
  * Check a recipient's falconed key before using their post-quantum key.
  * Throws when it does not hold, when a pinned key was dropped or swapped,
@@ -106,20 +102,13 @@ export const checkFalconedKeys = (
     }
     return;
   }
-  const holds =
-    !!r.origin &&
-    !!r.falconed_sig &&
-    !!r.falconed_bind &&
-    ed25519.verify(
-      hexToBytes(r.falconed_bind),
-      pqKeyAuthMessage(SITE_FALCONED_SUITE, r.origin, 0, hexToBytes(key)),
-      hexToBytes(r.pubkey),
-    ) &&
-    falconed.falconedVerify(
-      hexToBytes(key),
-      pqKeyAuthMessage(SITE_KEYS_SUITE, r.origin, 0, vouchedKeys(r)),
-      hexToBytes(r.falconed_sig),
-    );
+  const holds = (() => {
+    try {
+      return vouched(r, key, falconed);
+    } catch {
+      return false;
+    }
+  })();
   if (!holds) {
     fail('its falconed key does not vouch for its other keys');
   }
@@ -127,6 +116,22 @@ export const checkFalconedKeys = (
     pins.set(r.pubkey, key);
   }
 };
+
+/** both bindings hold: the site key vouches for the falconed key, and it for the site's keys */
+const vouched = (r: FalconedKeys, key: string, falconed: ZidFalconed): boolean =>
+  !!r.origin &&
+  !!r.falconed_sig &&
+  !!r.falconed_bind &&
+  ed25519.verify(
+    hexToBytes(r.falconed_bind),
+    pqKeyAuthMessage(SITE_FALCONED_SUITE, r.origin, 0, hexToBytes(key)),
+    hexToBytes(r.pubkey),
+  ) &&
+  falconed.falconedVerify(
+    hexToBytes(key),
+    pqKeyAuthMessage(SITE_KEYS_SUITE, r.origin, 0, siteKeysVouched(r)),
+    hexToBytes(r.falconed_sig),
+  );
 
 /** this identity's falconed advertisement for its keys (a guest with `falconed`) */
 export const falconedAdvertisement = (
@@ -142,7 +147,7 @@ export const falconedAdvertisement = (
     return {
       falconed: bytesToHex(key),
       falconed_sig: bytesToHex(
-        k.sign(pqKeyAuthMessage(SITE_KEYS_SUITE, keys.origin, 0, vouchedKeys(keys)), entropy),
+        k.sign(pqKeyAuthMessage(SITE_KEYS_SUITE, keys.origin, 0, siteKeysVouched(keys)), entropy),
       ),
       falconed_bind: bytesToHex(
         ed25519.sign(pqKeyAuthMessage(SITE_FALCONED_SUITE, keys.origin, 0, key), edSeed),

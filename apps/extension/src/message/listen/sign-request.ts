@@ -159,7 +159,7 @@ const handleSignRequest = async (
       if (signed) {
         silentOrigins.add(sender.origin);
         await logShare(sender.origin, signed.publicKey);
-        const pq = await pqSignIn(sender.origin, req.challengeHex);
+        const pq = await pqSignIn(sender.origin, req.challengeHex, signed.publicKey);
         return { success: true, ...signed, ...(pq ? { pq } : {}) };
       }
       return { success: false, error: 'wallet locked', code: 'locked' };
@@ -192,7 +192,10 @@ const handleSignRequest = async (
     }
 
     // a phrase signed it: the same sign-in, post-quantum (zigner holds no falconed key)
-    const pq = isAirgap ? undefined : await pqSignIn(sender.origin, req.challengeHex);
+    const pq =
+      isAirgap || !publicKey
+        ? undefined
+        : await pqSignIn(sender.origin, req.challengeHex, publicKey);
     return {
       success: true,
       signature,
@@ -228,28 +231,31 @@ const signRemembered = async (
 };
 
 /**
- * The sign-in signed by the site's falconed key too, while post-quantum
- * contacts are on: over `pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0,
+ * The sign-in signed by the site's falconed key too, once this site was
+ * given one (state/site-pq): over `pqKeyAuthMessage(ZAFU_SIGN_PQ_SUITE, origin, 0,
  * challenge)`, so it names the site it is for (no replay elsewhere) and is
- * never one of zafu's own signatures. Undefined when off, or locked.
+ * never one of zafu's own signatures. Undefined when not given, locked, or
+ * when `publicKey` is not this site's key.
  */
 export const pqSignIn = async (
   origin: string,
   challengeHex: string,
+  publicKey: string,
 ): Promise<{ falconedKey: string; falconedSignature: string } | undefined> => {
-  const { pqContactsOn } = await import('../../state/mike');
-  if (!(await pqContactsOn())) {
-    return undefined;
-  }
   const mnemonic = await unlockedMnemonic(origin);
-  if (!mnemonic) {
+  const { siteGetsFalconed } = await import('../../state/site-pq');
+  if (!mnemonic || !(await siteGetsFalconed(origin))) {
     return undefined;
   }
   const { siteFalconedSeed, zidSiteKeys } = await import('../../state/identity');
   const { falconedPublicKey, falconedSign } = await import('../../state/falconed');
   const site = await zidSiteKeys(origin);
-  const seed = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
+  const { seed, sitePublicKey } = siteFalconedSeed(mnemonic, origin, site.pref, site.zidIndex);
   try {
+    // only beside the key that signed: another identity (or an es256 sign-in) gets none
+    if (bytesToHex(sitePublicKey) !== publicKey.toLowerCase()) {
+      return undefined;
+    }
     return {
       falconedKey: bytesToHex(await falconedPublicKey(seed)),
       falconedSignature: bytesToHex(

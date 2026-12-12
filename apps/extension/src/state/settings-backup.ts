@@ -77,6 +77,7 @@ const PREFS = {
   betaFeatures: bool,
   experiments: recordOf(bool),
   hyperliquidPath: v => (typeof v === 'string' && isBip32Path(v) ? v : undefined),
+  zidPqSites: strs,
 } satisfies Record<string, Parse>;
 
 type PrefKey = keyof typeof PREFS;
