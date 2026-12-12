@@ -123,6 +123,25 @@ describe('settings backup', () => {
     expect(store['autoLockMinutes']).toBe(5);
   });
 
+  it("carries each site's identity choice and its falconed key, and refuses a malformed one", async () => {
+    const prefs = {
+      'https://a.example': { mode: 'site', rotation: 2, identity: 'default', findFriends: true },
+      'https://b.example': { mode: 'cross-site', rotation: 0, identity: 'poker' },
+    };
+    store['zidPreferences'] = prefs;
+    store['zidPqSites'] = ['https://a.example'];
+    const out = await exportSettings(DEFAULT_PRIVACY_SETTINGS);
+    expect(out.prefs?.zidPreferences).toEqual(prefs);
+    expect(out.prefs?.zidPqSites).toEqual(['https://a.example']);
+    delete store['zidPreferences'];
+    await importPrefs(out.prefs);
+    expect(store['zidPreferences']).toEqual(prefs);
+    await importPrefs({ zidPreferences: { 'https://c.example': { mode: 'site', rotation: -1 } } });
+    expect(store['zidPreferences']).toEqual(prefs);
+    delete store['zidPreferences'];
+    delete store['zidPqSites'];
+  });
+
   it('leaves a never-chosen total out of the backup, so a restore keeps the default', async () => {
     delete store['penumbraTotalIn'];
     const out = await exportSettings(DEFAULT_PRIVACY_SETTINGS);
