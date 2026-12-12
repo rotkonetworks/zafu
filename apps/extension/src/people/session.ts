@@ -55,6 +55,8 @@ const ANNOUNCE_EVERY = 20 * 3600;
 const DEVICE_TTL = 14 * 24 * 3600;
 /** seconds between new sessions offered to a device whose lines do not open here */
 const HELLO_EVERY = 600;
+/** devices kept per side, the most recently heard: a line is sealed once for each */
+const MAX_DEVICES = 4;
 const ID = 8;
 
 type LineKind = 'msg' | 'action' | 'hello';
@@ -102,16 +104,20 @@ const sealedSince = (r: PeopleRoom, now: number) => ({
 const pqRoot = (room: PeopleRoom) => !!room.pair?.pq?.box || !!room.pair?.mike;
 
 /**
- * This room seals your lines: it did before, or both of you speak sessions
- * now. Never while a move to X-Wing is due: the secret a handshake builds on
- * would change under it.
+ * This room seals your lines: it did before, their devices are already here
+ * (so a device of yours with the switch off joins in rather than writing
+ * lines they would not show), or both of you speak sessions now. Never while
+ * a move to X-Wing is due: the secret a handshake builds on would change
+ * under it.
  */
 export const sealsIn = (room: PeopleRoom, on: boolean): boolean =>
   room.kind === 'pair' &&
   !!room.pair?.peer &&
   pqRoot(room) &&
   !securing(room) &&
-  (!!room.pair.ratcheted || (on && ((theirCard(room)?.caps ?? 0) & Cap.session) !== 0));
+  (!!room.pair.ratcheted ||
+    Object.values(room.pair.devices ?? {}).some(d => !d.mine) ||
+    (on && ((theirCard(room)?.caps ?? 0) & Cap.session) !== 0));
 
 const idOf = (key: Uint8Array) => bytesToHex(sha256(key).slice(0, ID));
 
@@ -240,11 +246,33 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
     return { keys, me };
   };
 
-  /** the devices a line goes to: theirs and my other ones, heard from lately */
-  const targets = (devices: Known, me: Device, t: number) =>
-    Object.entries(devices)
-      .filter(([id, d]) => id !== me.id && t - d.at <= DEVICE_TTL)
-      .map(([id, d]) => ({ id, ...d }));
+  /**
+   * The devices a line goes to: theirs and my other ones, heard from lately,
+   * and on each side always the latest heard, so a person away a while still
+   * gets the line on their next return
+   */
+  const targets = (devices: Known, me: Device, t: number) => {
+    const all = Object.entries(devices)
+      .filter(([id]) => id !== me.id)
+      .map(([id, d]) => ({ id, ...d }))
+      .sort((a, b) => b.at - a.at);
+    return [true, false].flatMap(mine => {
+      const side = all.filter(d => d.mine === mine);
+      const fresh = side.filter(d => t - d.at <= DEVICE_TTL);
+      return (fresh.length ? fresh : side.slice(0, mine ? 0 : 1)).slice(0, MAX_DEVICES);
+    });
+  };
+
+  /** the devices kept: on each side the most recently heard, at most MAX_DEVICES */
+  const capped = (devices: Known): Known =>
+    Object.fromEntries(
+      [true, false].flatMap(mine =>
+        Object.entries(devices)
+          .filter(([, d]) => d.mine === mine)
+          .sort(([, a], [, b]) => b.at - a.at)
+          .slice(0, MAX_DEVICES),
+      ),
+    );
 
   /** a restored room (sealed before, no ratchet here) starts at a floor: old handshakes stay dead */
   const stateFor = (r: PeopleRoom, id: string, t: number): RatchetState =>
@@ -321,7 +349,8 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
         }
         const t = now();
         // the devices said here, each at the latest time it was said
-        const devices: Known = { ...(r.pair?.devices ?? {}) };
+        const before = r.pair?.devices ?? {};
+        let devices: Known = { ...before };
         for (const m of said) {
           try {
             const key = fromB64url(m.body.slice(DEVICE.length));
@@ -336,6 +365,9 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
             // not a key
           }
         }
+        // this device is not a target of its own lines
+        delete devices[device.id];
+        devices = capped(devices);
         const ratchets = { ...(r.pair?.ratchets ?? {}) };
         const opened = new Set<string>();
         const failed = new Set<string>();
@@ -408,6 +440,15 @@ export const createSessions = (deps: SessionDeps): LineCodec => {
               hellos[id] = t;
             }
           }
+        }
+        // nothing new: the room is left as it was, so a quiet pass writes nothing
+        const same =
+          !opened.size &&
+          !out.length &&
+          JSON.stringify(devices) === JSON.stringify(before) &&
+          !r.pair?.ratchets === !Object.keys(ratchets).length;
+        if (same) {
+          return r;
         }
         return {
           ...r,

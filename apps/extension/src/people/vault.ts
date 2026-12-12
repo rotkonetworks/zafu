@@ -443,8 +443,24 @@ export const unreadOf = (t?: Thread): number =>
 
 // -- backup ----------------------------------------------------------------
 
-const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
-  r.pair?.ratchets ? { ...r, pair: { ...r.pair, ratchets: undefined } } : r;
+/**
+ * A room as a backup keeps it: never the session state of this device (an
+ * old copy restored would use a key again), nor what this device said or
+ * learned of devices, so a restored install is a new device that says itself.
+ */
+export const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
+  r.pair
+    ? {
+        ...r,
+        pair: {
+          ...r.pair,
+          ratchets: undefined,
+          devices: undefined,
+          devAt: undefined,
+          hellos: undefined,
+        },
+      }
+    : r;
 
 export interface PeopleBackup {
   rooms: PeopleRoom[];

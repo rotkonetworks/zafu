@@ -35,6 +35,9 @@ test('a backup carries that the room seals, never the ratchet', async () => {
       peer: 'ab'.repeat(32),
       ratcheted: true,
       ratchets: { abcd: { v: 2, floor: 0, sessions: [], ids: ['x'], skipped: [], gone: {} } },
+      devices: { abcd: { key: '11'.repeat(32), at: 1, mine: false } },
+      devAt: 5,
+      hellos: { abcd: 3 },
     },
   } as unknown as PeopleRoom;
   // unlocked: the vault reads only with the password key in the session
@@ -42,5 +45,11 @@ test('a backup carries that the room seals, never the ratchet', async () => {
   await writeRooms([room]);
   const backup = await readPeopleBackup();
   expect(backup!.rooms[0]!.pair?.ratcheted).toBe(true);
-  expect(backup!.rooms[0]!.pair?.ratchets).toBeUndefined();
+  const pair = backup!.rooms[0]!.pair!;
+  expect([pair.ratchets, pair.devices, pair.devAt, pair.hellos]).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
 });

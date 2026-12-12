@@ -267,6 +267,10 @@ export const createPeopleService = (
       if (i < 0) {
         return undefined;
       }
+      // the same room back: nothing changed, nothing to write
+      if (next === rooms[i]) {
+        return next;
+      }
       if (next) {
         rooms[i] = next;
       } else {

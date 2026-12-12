@@ -10,7 +10,8 @@
 import { describe, expect, test } from 'vitest';
 import { Cap } from '@repo/wallet/networks/zcash/card-v2';
 import { pairId } from './protocol';
-import { SEALED, sealsIn, splitUtf8 } from './session';
+import { DEVICE, SEALED, sealsIn, splitUtf8 } from './session';
+import { cardB64 } from '@repo/wallet/networks/zcash/card-v2';
 import { readB64Card } from './cards';
 import type { PeopleRoom } from './vault';
 import { ALICE, BOB, PQ, card, paired, person } from './test-pair';
@@ -208,6 +209,61 @@ describe('one person on two devices', () => {
         expect.arrayContaining(['them: b0', 'them: b1', 'them: b2']),
       );
     }
+  });
+});
+
+describe('devices, bounded and kept', () => {
+  test('a flood of device keys from them is capped: a line goes to at most four', async () => {
+    const { alice, bob, turns } = await sealedPair();
+    for (let i = 0; i < 10; i++) {
+      const key = crypto.getRandomValues(new Uint8Array(32));
+      await bob.service.api.send(pairId('a'), DEVICE + cardB64(key), 'action');
+    }
+    await turns(1);
+    await alice.service.say(pairId('b'), 'bounded');
+    const mine = alice.thread(pairId('b'))!.items.find(i => i.body === 'bounded')!;
+    expect(mine.wires!.length).toBeLessThanOrEqual(4);
+  });
+
+  test('someone away longer than a device is kept still gets the line on return', async () => {
+    const { alice, bob, turns, clock } = await sealedPair();
+    await alice.service.say(pairId('b'), 'hi');
+    await turns(1);
+    clock.t += 15 * 24 * 3600_000;
+    await alice.service.check();
+    await alice.service.say(pairId('b'), 'after two weeks');
+    await turns(1);
+    expect(bob.lines(pairId('a'))).toContain('them: after two weeks');
+  });
+
+  test('a device of yours made from the phrase, switch off: it joins in, nothing goes plain', async () => {
+    const { alice, bob, turns, clock, transport } = await sealedPair();
+    await bob.service.say(pairId('a'), 'to alice');
+    await turns(1);
+    // the same phrase on another install, the room made again from cards: it never sealed here
+    const other = person('wa', ALICE, transport, clock, true, false);
+    other.restore(alice.rooms());
+    await other.service.api.updateRoom(pairId('b'), r => ({
+      ...r,
+      pair: { ...r.pair!, ratcheted: undefined, ratchetedAt: undefined },
+    }));
+    const all = async () => {
+      for (let i = 0; i < 2; i++) {
+        clock.t += 60_000;
+        await other.service.check();
+        await turns(1);
+      }
+    };
+    await all();
+    await other.service.say(pairId('b'), 'from the other install');
+    await all();
+    expect(bob.lines(pairId('a'))).toContain('them: from the other install');
+    expect(
+      other.thread(pairId('b'))!.items.find(i => i.body === 'from the other install')?.wires,
+    ).toBeDefined();
+    await bob.service.say(pairId('a'), 'to all of hers');
+    await all();
+    expect(other.lines(pairId('b'))).toContain('them: to all of hers');
   });
 });
 

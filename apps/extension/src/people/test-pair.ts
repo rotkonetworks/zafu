@@ -21,7 +21,7 @@ import { identityOf } from './keys';
 import { createPairPq } from './pair-pq';
 import { createSessions } from './session';
 import { pairId } from './protocol';
-import type { PeopleRoom, Thread } from './vault';
+import { withoutRatchet, type PeopleRoom, type Thread } from './vault';
 
 export const ALICE =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -127,9 +127,7 @@ export const person = (
     thread: (id: string) => threads[threadKey({ walletId, id })],
     /** a second device of this person: its rooms from a backup (never the ratchets) */
     restore: (from: PeopleRoom[]) => {
-      rooms = structuredClone(from).map(r =>
-        r.pair ? { ...r, pair: { ...r.pair, ratchets: undefined, devAt: undefined } } : r,
-      );
+      rooms = structuredClone(from).map(withoutRatchet);
     },
     rooms: () => rooms,
     room: (id: string) => rooms.find(r => r.id === id),
