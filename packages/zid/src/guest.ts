@@ -36,6 +36,13 @@ import {
   xwingKeypairFromSeed,
 } from '@zafu/pq';
 import { ZafuError } from './errors';
+import {
+  checkFalconedKeys,
+  falconedAdvertisement,
+  localFalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
+import { pqSignInMessage } from './pq-sign-in';
 import { createChannel } from './channel';
 import { openChannel } from './channel-select';
 import { establishContactSecret, getContactRefs, resolveHandle } from './contacts';
@@ -100,6 +107,8 @@ export interface GuestOptions {
    * on X25519. The SDK ships no wasm of its own.
    */
   mike?: GuestMike;
+  /** zafu's falconed wasm exports: a falconed key of the guest's own, and recipients checked (pq-keys) */
+  falconed?: ZidFalconed;
 }
 
 /** the two synchronous MIKE calls a guest needs (RigorousMIKE level I) */
@@ -329,6 +338,11 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
   // and its post-quantum partner, only when the app gave a MIKE implementation
   const mike = opts.mike;
   const mikeSeed = mike && hmac(sha512, identity, enc.encode('contact-mike-v1')).slice(0, 32);
+  // a falconed key of its own, when the app gave falconed: the guest's site key, post-quantum
+  const falconed = opts.falconed;
+  const falconedSeed =
+    falconed && hmac(sha512, identity, enc.encode('falconed-site\0' + origin)).slice(0, 32);
+  const pins = localFalconedPins();
   const mikePub = mike && mikeSeed && mike.mikePublicKey(mikeSeed);
   identity.fill(0);
 
@@ -353,6 +367,9 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     ),
     pq_epoch: 0,
     origin,
+    ...(falconed && falconedSeed
+      ? falconedAdvertisement(falconed, falconedSeed, edSeed, { pubkey, pq_pubkey, origin })
+      : {}),
   });
 
   const deriveRootSecret = (peer: ContactCardKey): Uint8Array => {
@@ -394,6 +411,8 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     bytes: Uint8Array,
   ): Promise<SealedBox> => {
     const r: AdvertisedKeys = typeof recipient === 'string' ? { pubkey: recipient } : recipient;
+    // their falconed key, when they have one, and never dropped once seen (pq-keys)
+    checkFalconedKeys(r, falconed, pins);
     if (r.pq_pubkey) {
       // Same invariant as encryptFor (P1): an advertised PQ prekey MUST be
       // authenticated by the recipient's ed25519 key, or it could have been
@@ -446,6 +465,26 @@ export function createGuestIdentity(opts: GuestOptions): ZidIdentity {
     network: 'none',
     name,
     sign: async (data: Uint8Array) => bytesToHex(ed25519.sign(data, edSeed)),
+    ...(falconed && falconedSeed
+      ? {
+          signPq: async (data: Uint8Array) => {
+            const k = new falconed.FalconedKey(falconedSeed);
+            try {
+              return {
+                falconedKey: bytesToHex(k.publicKey()),
+                falconedSignature: bytesToHex(
+                  k.sign(
+                    pqSignInMessage(origin, bytesToHex(data)),
+                    crypto.getRandomValues(new Uint8Array(48)),
+                  ),
+                ),
+              };
+            } finally {
+              k.free();
+            }
+          },
+        }
+      : {}),
     verify: async (data: Uint8Array, sig: string, pubkeyHex: string) => {
       try {
         return ed25519.verify(hexToBytes(sig), data, hexToBytes(pubkeyHex));

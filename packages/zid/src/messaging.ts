@@ -10,6 +10,12 @@
  */
 
 import {
+  checkFalconedKeys,
+  localFalconedPins,
+  type FalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
+import {
   ZAFU_PROTOCOL_VERSION,
   isZafuError,
   type ZafuMethod,
@@ -70,6 +76,10 @@ export interface ZidRecipient {
   falconed_sig?: string;
   /** ed25519 signature by `pubkey` vouching for `falconed` */
   falconed_bind?: string;
+  /** the site's X25519 key-agreement key, which `falconed_sig` vouches for */
+  ka?: string;
+  /** the site's MIKE key, which `falconed_sig` vouches for */
+  mike?: string;
 }
 
 /** unwrap a wallet response: throw a typed error, or return the success value. */
@@ -253,7 +263,7 @@ export async function encryptFor(
   zafu: ZafuHandle,
   recipient: ZidRecipient,
   plaintext: Uint8Array,
-  opts?: { requirePq?: boolean },
+  opts?: { requirePq?: boolean; falconed?: ZidFalconed; pins?: FalconedPins },
 ): Promise<{
   ciphertext: string;
   ephemeral_pubkey: string;
@@ -268,6 +278,9 @@ export async function encryptFor(
   // was tampered with in the distribution channel - we REFUSE it and never fall
   // back to classical (a silent downgrade is exactly the attacker's goal). Only
   // a recipient that advertises NO pq_pubkey at all takes the classical path.
+  // their falconed key, when they have one: it vouches for the PQ key too,
+  // and once seen it must stay (pq-keys)
+  checkFalconedKeys(recipient, opts?.falconed, opts?.pins ?? localFalconedPins());
   let usePq = false;
   if (recipient.pq_pubkey) {
     const suite = recipient.pq_suite ?? 'xwing-v1';

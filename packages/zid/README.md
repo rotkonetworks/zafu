@@ -121,6 +121,15 @@ const plaintext = await decryptFrom(wallet, sealed); // Uint8Array
 await encryptFor(wallet, theirKeys, bytes, { requirePq: true }); // fail closed
 ```
 
+### Post-quantum identities (falconed)
+
+Pass zafu's falconed wasm (`{ FalconedKey, falconedVerify }`, after `await init()`) as `falconed` to `zid.connect`:
+
+- `encryptFor` / `sealFor` check a recipient's falconed key (`falconed`, bound to their other keys by `falconed_sig` and to their ed25519 key by `falconed_bind`) before sealing to their post-quantum key, and remember it per recipient. A later advertisement that drops it or swaps it is refused, as is a pinned recipient when no verifier was passed.
+- A guest gets a falconed key of its own: its advertised keys carry it, and `me.signPq(bytes)` signs post-quantum (check with `verifyPqSignIn`).
+
+In wallet mode the session key stays a plain ed25519 key generated for this connection; what makes it post-quantum is the delegation, which the wallet signs with falconed too (`me.delegationPq`).
+
 ## 4. Encrypted channels (session)
 
 `zid.connect()` authorizes a session; `me.channel(peerPubkey)` opens a **hybrid post-quantum Noise IK** channel over a relay (ML-KEM-768 mixed into the handshake, ephemeral keys for forward secrecy).

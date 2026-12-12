@@ -168,3 +168,9 @@ export type {
 export { createPresenceScheduler } from './presence-scheduler';
 export type { PresenceScheduler, PresenceSchedulerDeps, PublishArgs } from './presence-scheduler';
 export { pqSignInMessage, verifyPqSignIn } from './pq-sign-in';
+export {
+  checkFalconedKeys,
+  localFalconedPins,
+  type FalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
