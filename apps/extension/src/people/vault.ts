@@ -14,7 +14,6 @@ import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import type { LocalStorageState } from '@repo/storage-chrome/local';
 import type { ChannelGenesis, ChannelRecord } from '@zafu/zirc';
-import type { AuthorHead } from '@zafu/zirc/room';
 import type { MemoDoorRead } from './memo-door';
 import type { Deal, FrostRoom } from './frost-room';
 import type { DoorWire } from './door';
@@ -98,10 +97,6 @@ export interface PeopleRoom {
   /** your name in this room (`/nick`), a user setting, so it is backed up */
   nick?: string;
   head?: { seq: number; hash: string };
-  /** everyone else's chain heads as this device read them, so a later rewrite is noticed */
-  heads?: Record<string, AuthorHead>;
-  /** the last time a chain here changed after it was read: the relay or its author rewrote it */
-  forked?: { author: string; seq: number; at: number };
   /** the next window to read (`Room.syncSince`); the current one is read again */
   since?: number;
   /** false while you only asked to join */

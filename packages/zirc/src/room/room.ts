@@ -46,13 +46,15 @@
  *                    0x02 records, whose `ts` was already signed. The AEAD's
  *                    AAD binds the window too, but every member can recompute
  *                    it, so it is not what stops a member.
- *   tamper-evidence  each author's records form a hash chain (`prev`). A reader
- *                    that keeps the heads it saw ({@link RoomConfig.heads}) is
- *                    told when a later read rewrites one or forks past it
- *                    ({@link RoomSync.forks}), whether the author or the relay
- *                    did it. Detected, not refused: two devices of one person
- *                    writing the same seq at once look the same (both records
- *                    stay; tags are random), and refusing would hide a real line.
+ *   tamper-evidence  each author's records form a hash chain (`prev`). The relay
+ *                    holds no signing key, so it cannot rewrite a chain, only
+ *                    withhold records (a gap). A fork, two records at one seq or
+ *                    a next record off the seen head, is therefore always signed
+ *                    by the author: their two devices racing, or the author
+ *                    equivocating. A reader that keeps the heads it saw
+ *                    ({@link RoomConfig.heads}) is told of one across reads
+ *                    ({@link RoomSync.forks}); both records are kept, since the
+ *                    honest race looks the same.
  *   fixed-size writes  every message blob is the same length, so the relay cannot
  *                    tell a one-character reply from a paragraph.
  *
@@ -68,9 +70,10 @@
  *     derive from it, and the derivation is a KDF, not a ratchet with compromise
  *     healing. Rotating the room secret (a new room, or a re-invite) is the
  *     remedy, and it is a deliberate act, not automatic.
- *   - No agreement between readers. Heads are remembered per reader, so a relay
- *     that shows two members two different histories from the start is not
- *     caught by either; that needs members to compare heads with each other.
+ *   - No agreement between readers. An author who signs two versions and a relay
+ *     that serves each member only one can show members different histories,
+ *     and no single reader sees a fork. Catching it needs members to compare
+ *     the heads they hold; `heads` is kept for that.
  *   - No global order. Each author's `ts` is their own clock's claim; the relay
  *     stores a set, not a sequence. The chain orders one author's messages
  *     relative to each other, nothing more.
@@ -466,8 +469,9 @@ export interface RoomSync {
   /**
    * Chains that no longer match what this reader saw before: a record at a
    * seen seq with another hash, or the next seq not linking to the seen head.
-   * The relay or the author changed history, or one person's two devices wrote
-   * the same seq at once; the records are still returned.
+   * Always author-signed (the relay has no key): one person's two devices
+   * writing the same seq at once, or the author equivocating. The records are
+   * still returned.
    */
   forks: ChainFork[];
 }
