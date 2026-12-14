@@ -245,8 +245,14 @@ describe('two members, one room', () => {
     await again.service.say(roomRec('a').id, 'one, from the other device');
     await b.service.check();
     expect(b.rooms()[0]?.forked).toMatchObject({ author: theirs[0]![0], seq: 1 });
-    // the line itself still shows
-    expect(b.thread()?.items.map(i => i.body)).toContain('one, from the other device');
+    // both lines still show: tags are random, so neither record replaced the other
+    expect(b.thread()?.items.map(i => i.body)).toEqual(
+      expect.arrayContaining(['one', 'one, from the other device']),
+    );
+    await again.service.check();
+    expect(again.thread()?.items.map(i => i.body)).toEqual(
+      expect.arrayContaining(['one', 'one, from the other device']),
+    );
     a.service.close();
     b.service.close();
     again.service.close();

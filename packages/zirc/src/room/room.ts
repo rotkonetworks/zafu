@@ -51,8 +51,8 @@
  *                    told when a later read rewrites one or forks past it
  *                    ({@link RoomSync.forks}), whether the author or the relay
  *                    did it. Detected, not refused: two devices of one person
- *                    writing the same seq at once look the same, and the relay
- *                    keeps the second.
+ *                    writing the same seq at once look the same (both records
+ *                    stay; tags are random), and refusing would hide a real line.
  *   fixed-size writes  every message blob is the same length, so the relay cannot
  *                    tell a one-character reply from a paragraph.
  *
@@ -930,11 +930,11 @@ export class Room {
 
   /**
    * This author's chain head. Every message carries its own `seq` and the hash
-   * of the one before it, and the tag is keyed by `seq` - so two messages with
-   * the same seq are the same entry as far as the relay is concerned, and the
-   * second would overwrite the first. The counter therefore lives here, never in
-   * a caller's default, and {@link sync} adopts whatever the room already holds
-   * so a reload continues the chain instead of colliding with it. A caller that
+   * of the one before it. Tags are random, so two messages at one seq both stay
+   * at the relay, but readers see a fork in this author's chain. The counter
+   * therefore lives here, never in a caller's default, and {@link sync} adopts
+   * whatever the room already holds so a reload continues the chain instead of
+   * colliding with it. A caller that
    * persists the head and hands it back via {@link RoomConfig.head} gets that
    * continuation across sessions too, and a relay reply below it is refused.
    */
