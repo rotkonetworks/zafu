@@ -229,6 +229,29 @@ describe('two members, one room', () => {
     b.service.close();
   });
 
+  test('their chain is remembered, and a rewrite after it was read is noted on the room', async () => {
+    const relay = fakeRelay();
+    const clock = { t: Date.UTC(2026, 9, 3, 12) };
+    const seed = new Uint8Array(32).fill(9);
+    const a = device('a', relay, { clock, seed });
+    const b = device('b', relay, { clock });
+    await a.service.say(roomRec('a').id, 'one');
+    await b.service.open();
+    const theirs = Object.entries(b.rooms()[0]?.heads ?? {});
+    expect(theirs.map(([, h]) => h.seq)).toEqual([1]);
+    expect(b.rooms()[0]?.forked).toBeUndefined();
+    // the same person on a device that never read the room writes seq 1 again
+    const again = device('a', relay, { clock, seed });
+    await again.service.say(roomRec('a').id, 'one, from the other device');
+    await b.service.check();
+    expect(b.rooms()[0]?.forked).toMatchObject({ author: theirs[0]![0], seq: 1 });
+    // the line itself still shows
+    expect(b.thread()?.items.map(i => i.body)).toContain('one, from the other device');
+    a.service.close();
+    b.service.close();
+    again.service.close();
+  });
+
   test('a second pass reads only from the last window read', async () => {
     const relay = fakeRelay();
     const a = device('a', relay);

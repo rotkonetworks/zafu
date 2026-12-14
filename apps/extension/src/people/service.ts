@@ -325,6 +325,7 @@ export const createPeopleService = (
         ...(rec.kind !== 'group' ? { shardFor: pairShard(rec.secret) } : {}),
         now: () => Math.floor(now() / 1000),
         ...(rec.head ? { head: rec.head } : {}),
+        ...(rec.heads ? { heads: rec.heads } : {}),
       },
     );
     const made = { room, me: identity.pubkey };
@@ -420,6 +421,9 @@ export const createPeopleService = (
         ? await handle(rec, moving ? msgs : proto, api)
         : undefined;
     const head = room.chainHead();
+    const heads = room.authorHeads();
+    const fork = res.forks.at(-1);
+    const forked = fork ? { author: fork.author, seq: fork.seq, at: now() } : undefined;
     // a window that failed is read again next time, and so is the one still filling
     const failed = res.dropped.flatMap(d =>
       d.kind === 'unreachable' ? [Number(d.hash.slice('window:'.length))] : [],
@@ -427,7 +431,9 @@ export const createPeopleService = (
     const since = failed.length ? Math.min(...failed) : until < current ? until + 1 : current;
     // a room that moved to a new secret in this pass reads its new room from the start
     await updateRoom(rec.id, r =>
-      r.secret !== rec.secret ? r : { ...(patch ? patch(r) : r), head, since },
+      r.secret !== rec.secret
+        ? r
+        : { ...(patch ? patch(r) : r), head, heads, since, ...(forked ? { forked } : {}) },
     );
     return unreachable ? 'unreachable' : oversize ? 'oversize' : 'checked';
   };

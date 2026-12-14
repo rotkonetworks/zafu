@@ -46,9 +46,13 @@
  *                    0x02 records, whose `ts` was already signed. The AEAD's
  *                    AAD binds the window too, but every member can recompute
  *                    it, so it is not what stops a member.
- *   tamper-evidence  each author's records form a hash chain (`prev`). Rewriting
- *                    your own history is detectable by anyone who saw the earlier
- *                    link.
+ *   tamper-evidence  each author's records form a hash chain (`prev`). A reader
+ *                    that keeps the heads it saw ({@link RoomConfig.heads}) is
+ *                    told when a later read rewrites one or forks past it
+ *                    ({@link RoomSync.forks}), whether the author or the relay
+ *                    did it. Detected, not refused: two devices of one person
+ *                    writing the same seq at once look the same, and the relay
+ *                    keeps the second.
  *   fixed-size writes  every message blob is the same length, so the relay cannot
  *                    tell a one-character reply from a paragraph.
  *
@@ -64,6 +68,9 @@
  *     derive from it, and the derivation is a KDF, not a ratchet with compromise
  *     healing. Rotating the room secret (a new room, or a re-invite) is the
  *     remedy, and it is a deliberate act, not automatic.
+ *   - No agreement between readers. Heads are remembered per reader, so a relay
+ *     that shows two members two different histories from the start is not
+ *     caught by either; that needs members to compare heads with each other.
  *   - No global order. Each author's `ts` is their own clock's claim; the relay
  *     stores a set, not a sequence. The chain orders one author's messages
  *     relative to each other, nothing more.
@@ -389,6 +396,12 @@ export interface RoomConfig {
    * seq 0 and re-signing a `(seq, prev)` pair this author already used.
    */
   head?: { seq: number; hash: string };
+  /**
+   * Every other author's head as this reader last saw it, from
+   * {@link Room.authorHeads}. Pass it back so a later read that rewrites or
+   * forks a chain past what was seen is reported in {@link RoomSync.forks}.
+   */
+  heads?: Record<string, AuthorHead>;
 }
 
 /** a message as it arrives from the room, after verification. */
@@ -450,7 +463,86 @@ export interface RoomSync {
    * missing - and the reason a visitor has to be told what sealing buys.
    */
   sealed: number;
+  /**
+   * Chains that no longer match what this reader saw before: a record at a
+   * seen seq with another hash, or the next seq not linking to the seen head.
+   * The relay or the author changed history, or one person's two devices wrote
+   * the same seq at once; the records are still returned.
+   */
+  forks: ChainFork[];
 }
+
+/** one chain that moved away from what this reader saw (see {@link RoomSync.forks}) */
+export interface ChainFork {
+  author: string;
+  /** the seq whose record changed */
+  seq: number;
+  /** the hash this reader saw there before */
+  seen: string;
+  /** the hash the room holds there now */
+  now: string;
+}
+
+/** an author's head as a reader saw it; `also`: other records at that seq, already reported */
+export interface AuthorHead {
+  seq: number;
+  hash: string;
+  also?: string[];
+}
+
+/**
+ * Follow other authors' chains from the heads a reader saw before. A new
+ * record at the seen seq, two records at one seq, or a next record that does
+ * not link to the head is a fork, reported once: the head remembers what it
+ * reported. Older seqs are not checked (only heads are kept), and a gap is
+ * not a fork: windows the reader did not read are not the relay's doing.
+ */
+export const followHeads = (
+  heads: Readonly<Record<string, AuthorHead>>,
+  messages: readonly RoomMessage[],
+  self: string,
+): { heads: Record<string, AuthorHead>; forks: ChainFork[] } => {
+  const next = { ...heads };
+  const forks: ChainFork[] = [];
+  const bySeq = new Map<string, Map<number, RoomMessage[]>>();
+  for (const m of messages) {
+    if (m.author === self || m.seq <= 0) {
+      continue;
+    }
+    const seqs = bySeq.get(m.author) ?? new Map<number, RoomMessage[]>();
+    seqs.set(m.seq, [...(seqs.get(m.seq) ?? []).filter(x => x.hash !== m.hash), m]);
+    bySeq.set(m.author, seqs);
+  }
+  for (const [author, seqs] of bySeq) {
+    for (const seq of [...seqs.keys()].sort((a, b) => a - b)) {
+      const at = seqs.get(seq)!.sort((a, b) => (a.hash < b.hash ? -1 : 1));
+      const h = next[author];
+      if (h && seq < h.seq) {
+        continue;
+      }
+      const known = h ? [h.hash, ...(h.also ?? [])] : [];
+      const fork = (seen: string, now: string, s = seq) =>
+        forks.push({ author, seq: s, seen, now });
+      let keep: string;
+      if (h?.seq === seq) {
+        const fresh = at.filter(m => !known.includes(m.hash));
+        fresh.forEach(m => fork(h.hash, m.hash));
+        keep = at.some(m => m.hash === h.hash) ? h.hash : at[0]!.hash;
+      } else {
+        const follows = h && seq === h.seq + 1;
+        const linked = follows ? at.filter(m => !m.prev || known.includes(m.prev)) : at;
+        if (follows) {
+          at.filter(m => !linked.includes(m)).forEach(m => fork(h.hash, m.prev, h.seq));
+        }
+        keep = (linked[0] ?? at[0]!).hash;
+        at.filter(m => m.hash !== keep).forEach(m => fork(keep, m.hash));
+      }
+      const also = [...new Set([...known, ...at.map(m => m.hash)])].filter(x => x !== keep);
+      next[author] = { seq, hash: keep, ...(also.length ? { also } : {}) };
+    }
+  }
+  return { heads: next, forks };
+};
 
 // ---------------------------------------------------------------------------
 // bytes, hex, base64url
@@ -848,6 +940,8 @@ export class Room {
    */
   private seq = 0;
   private head = '';
+  /** other authors' heads as this reader saw them (see {@link followHeads}) */
+  private heads: Record<string, AuthorHead> = {};
 
   constructor(
     private readonly identity: RoomIdentity,
@@ -875,6 +969,7 @@ export class Room {
     this.isPublic = config.public ?? false;
     this.seq = config.head?.seq ?? 0;
     this.head = config.head?.hash ?? '';
+    this.heads = { ...config.heads };
   }
 
   /** resolve derived coordinates once, then reuse; a per-window shard per window. */
@@ -1381,7 +1476,9 @@ export class Room {
     messages.sort((a, b) => a.epoch - b.epoch || a.ts - b.ts || (a.author < b.author ? -1 : 1));
     verifyChains(messages, dropped);
     this.adoptChainHead(messages, dropped);
-    return { messages, present, dropped, sealed };
+    const followed = followHeads(this.heads, messages, this.identity.pubkey);
+    this.heads = followed.heads;
+    return { messages, present, dropped, sealed, forks: followed.forks };
   }
 
   /**
@@ -1440,6 +1537,11 @@ export class Room {
     }
     this.seq = top.seq;
     this.head = top.hash;
+  }
+
+  /** other authors' heads as this reader last saw them; persist and pass back as `heads` */
+  authorHeads(): Record<string, AuthorHead> {
+    return { ...this.heads };
   }
 
   /** this author's chain head - the seq the next message will carry, minus one. */

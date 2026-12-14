@@ -22,7 +22,9 @@ import {
   DEFAULT_CHANNEL,
   roomShard,
   roomShardFromSecret,
+  followHeads,
   type RoomConfig,
+  type RoomMessage,
   type RoomIdentity,
 } from './room';
 
@@ -1590,5 +1592,102 @@ describe('room - long signatures (0x05)', () => {
     const got = await openRoom(longIdentity(guest(2), 'bob', new Set()), opts).sync();
     expect(got.messages).toEqual([]);
     expect(got.dropped.map(d => d.reason).join(' ')).toContain('bad signature');
+  });
+});
+
+describe('room - heads remembered across reads (forks)', () => {
+  const setup = () => {
+    const { transport, omit } = fakeRelay();
+    const roomSecret = createRoomSecret();
+    const room = (seed: number, heads?: RoomConfig['heads']) =>
+      openRoom(asIdentity(guest(seed)), {
+        relay: transport,
+        roomSecret,
+        ...(heads ? { heads } : {}),
+      });
+    return { room, omit };
+  };
+
+  it('a record rewritten after it was read is reported, and still returned', async () => {
+    const { room } = setup();
+    await room(1).send('one', { seq: 1 });
+    const bob = room(2);
+    expect((await bob.sync(1)).forks).toEqual([]);
+    // the same author's other device (or the relay) writes seq 1 again
+    await room(1).send('one, said again', { seq: 1 });
+    // a fresh reader carrying the persisted heads still notices
+    const later = await room(2, bob.authorHeads()).sync(1);
+    expect(later.forks).toHaveLength(1);
+    expect(later.forks[0]).toMatchObject({ author: guest(1).pubkey, seq: 1 });
+    expect(later.messages.map(m => m.body)).toContain('one, said again');
+    // reported once: the head follows the room
+    const bobAgain = room(2, bob.authorHeads());
+    await bobAgain.sync(1);
+    expect((await room(2, bobAgain.authorHeads()).sync(1)).forks).toEqual([]);
+  });
+
+  it('the next record not linking to the head that was seen is a fork', async () => {
+    const { room } = setup();
+    const alice = room(1);
+    await alice.send('one', { seq: 1 });
+    const bob = room(2);
+    await bob.sync(1);
+    await alice.send('two', { seq: 2, prev: 'ff'.repeat(32) });
+    const { forks } = await bob.sync(1);
+    expect(forks).toEqual([
+      expect.objectContaining({ author: guest(1).pubkey, seq: 1, now: 'ff'.repeat(32) }),
+    ]);
+  });
+
+  it('honest continuation, a re-read and a gap are not forks', async () => {
+    const { room, omit } = setup();
+    const alice = room(1);
+    await alice.send('one');
+    const bob = room(2);
+    await bob.sync(1);
+    await alice.send('two');
+    expect((await bob.sync(1)).forks).toEqual([]);
+    expect((await bob.sync(1)).forks).toEqual([]);
+    await alice.send('three');
+    await alice.send('four');
+    omit(SCOPE, alice.currentEpoch(), 2); // the relay drops 'three': a gap, not a rewrite
+    const res = await bob.sync(1);
+    expect(res.forks).toEqual([]);
+    expect(bob.authorHeads()[guest(1).pubkey]?.seq).toBe(4);
+  });
+
+  it("the reader's own chain is left to adoptChainHead", async () => {
+    const { room } = setup();
+    const alice = room(1);
+    await alice.send('one');
+    await alice.sync(1);
+    expect(alice.authorHeads()).toEqual({});
+  });
+
+  const rec = (seq: number, hash: string, prev = ''): RoomMessage =>
+    ({
+      author: 'a',
+      seq,
+      hash,
+      prev,
+      name: '',
+      ts: 0,
+      body: '',
+      epoch: 0,
+      kind: 'msg',
+    }) as RoomMessage;
+
+  it('a relay that replaced the record (the minirelay way) is reported once', () => {
+    const first = followHeads({ a: { seq: 1, hash: 'A' } }, [rec(1, 'B')], 'me');
+    expect(first.forks).toEqual([{ author: 'a', seq: 1, seen: 'A', now: 'B' }]);
+    expect(followHeads(first.heads, [rec(1, 'B')], 'me').forks).toEqual([]);
+    // the next record continuing either version is not reported again
+    expect(followHeads(first.heads, [rec(2, 'C', 'A')], 'me').forks).toEqual([]);
+  });
+
+  it('two records at one seq in a first read are a fork, reported once', () => {
+    const first = followHeads({}, [rec(1, 'A'), rec(1, 'B')], 'me');
+    expect(first.forks).toHaveLength(1);
+    expect(followHeads(first.heads, [rec(1, 'A'), rec(1, 'B')], 'me').forks).toEqual([]);
   });
 });
