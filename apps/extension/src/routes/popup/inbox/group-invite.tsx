@@ -127,6 +127,18 @@ const ByMemo = ({ room, me }: { room: PeopleRoom; me?: string }) => {
   );
 };
 
+/**
+ * What members' comparisons found about someone, said quietly under their
+ * name: another member holds a different line of theirs than you saw, or two
+ * post-quantum keys were said for them (people/group-heads, group-pq).
+ */
+export const noteOf = (g: NonNullable<PeopleRoom['group']>, key: string): string | undefined =>
+  g.split?.[key]
+    ? 'two versions of a line seen'
+    : g.pqConflict?.includes(key)
+      ? 'two keys seen'
+      : undefined;
+
 export function GroupInvitePage() {
   const navigate = useNavigate();
   const G = useParams()['groupId'] ?? '';
@@ -231,7 +243,9 @@ export function GroupInvitePage() {
                     key={m.key}
                     initial={name.charAt(0)}
                     name={name}
-                    line={m.key === g.founder ? 'created' : 'joined'}
+                    line={[m.key === g.founder ? 'created' : 'joined', noteOf(g, m.key)]
+                      .filter(Boolean)
+                      .join(' · ')}
                     action={
                       canRemove &&
                       !you && (

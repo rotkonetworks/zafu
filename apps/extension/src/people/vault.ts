@@ -151,7 +151,8 @@ export interface PeopleRoom {
     /**
      * Members whose chain another member holds a different record for at a
      * seq we saw: they signed two versions and the relay showed each of us
-     * one (or the one who said so is lying). The first per member stays.
+     * one (or the one who said so is lying). The first per member stays,
+     * and it is said under their name in the group.
      */
     split?: Record<string, { seq: number; by: string; at: number }>;
     /** members seen with two different falconed keys: pinned to neither */
