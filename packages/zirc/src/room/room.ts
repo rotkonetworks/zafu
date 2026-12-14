@@ -541,12 +541,51 @@ export const followHeads = (
         keep = (linked[0] ?? at[0]!).hash;
         at.filter(m => m.hash !== keep).forEach(m => fork(keep, m.hash));
       }
-      const also = [...new Set([...known, ...at.map(m => m.hash)])].filter(x => x !== keep);
+      // only this seq's hashes: a hash from an older seq says nothing here
+      const here = h?.seq === seq ? [...known, ...at.map(m => m.hash)] : at.map(m => m.hash);
+      const also = [...new Set(here)].filter(x => x !== keep);
       next[author] = { seq, hash: keep, ...(also.length ? { also } : {}) };
     }
   }
   return { heads: next, forks };
 };
+
+/** one record a member says they hold: `author`'s chain at `seq` is `hash` */
+export interface HeadClaim {
+  author: string;
+  seq: number;
+  hash: string;
+}
+
+/** the claims a member makes from their heads: every hash they hold at each head */
+export const headClaims = (heads: Readonly<Record<string, AuthorHead>>): HeadClaim[] =>
+  Object.entries(heads).flatMap(([author, h]) =>
+    [h.hash, ...(h.also ?? [])].map(hash => ({ author, seq: h.seq, hash })),
+  );
+
+/**
+ * Where another member holds a record this reader never saw at a seq it did
+ * see: the author signed two versions and the relay showed each member one.
+ * Only equal seqs compare (no history is kept). A claim is not proof, but a
+ * member who invents one is misbehaving too, so a split means someone here
+ * is equivocating either way. Claims about the claimer's own chain are
+ * skipped (a head of your own says nothing), and `heads` never holds the
+ * reader's own (see {@link followHeads}).
+ */
+export const splitsIn = (
+  heads: Readonly<Record<string, AuthorHead>>,
+  claims: readonly HeadClaim[],
+  claimer: string,
+): HeadClaim[] =>
+  claims.filter(c => {
+    const h = heads[c.author];
+    return (
+      c.author !== claimer &&
+      h?.seq === c.seq &&
+      c.hash !== h.hash &&
+      !(h.also ?? []).includes(c.hash)
+    );
+  });
 
 // ---------------------------------------------------------------------------
 // bytes, hex, base64url

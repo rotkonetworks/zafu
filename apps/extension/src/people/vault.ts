@@ -14,6 +14,7 @@ import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import type { LocalStorageState } from '@repo/storage-chrome/local';
 import type { ChannelGenesis, ChannelRecord } from '@zafu/zirc';
+import type { AuthorHead } from '@zafu/zirc/room';
 import type { MemoDoorRead } from './memo-door';
 import type { Deal, FrostRoom } from './frost-room';
 import type { DoorWire } from './door';
@@ -97,6 +98,8 @@ export interface PeopleRoom {
   /** your name in this room (`/nick`), a user setting, so it is backed up */
   nick?: string;
   head?: { seq: number; hash: string };
+  /** everyone else's chain heads as this device read them (zirc followHeads) */
+  heads?: Record<string, AuthorHead>;
   /** the next window to read (`Room.syncSince`); the current one is read again */
   since?: number;
   /** false while you only asked to join */
@@ -143,6 +146,14 @@ export interface PeopleRoom {
     pqSeen?: Record<string, number>;
     /** the room (by id) this device last said its own falconed key in, and when (ms) */
     pqSaid?: { room: string; at: number };
+    /** when we last said the heads we hold, and which (group-heads) */
+    hdSaid?: { room: string; at: number; digest: string };
+    /**
+     * Members whose chain another member holds a different record for at a
+     * seq we saw: they signed two versions and the relay showed each of us
+     * one (or the one who said so is lying). The first per member stays.
+     */
+    split?: Record<string, { seq: number; by: string; at: number }>;
     /** members seen with two different falconed keys: pinned to neither */
     pqConflict?: string[];
   };

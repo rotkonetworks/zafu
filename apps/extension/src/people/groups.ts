@@ -43,6 +43,7 @@ import { inviteFor } from './door-run';
 import { verify } from './keys';
 import { joinMac, roomIdOf } from './lx';
 import { groupSign, pqidBody, pqidsIn, readyFor } from './group-pq';
+import { dueToSay, headsBodies, headsDigest, splitsFrom } from './group-heads';
 
 import { pqContactsOn } from '../state/mike';
 import type { Gate, PeopleApi, PeopleService, RecordHandler } from './service';
@@ -606,6 +607,19 @@ export const createGroups = (deps: GroupDeps) => {
       await api.send(room.id, await pqidBody(room, k), 'action');
       pqSaid = { room: here, at };
     }
+    // the heads we hold, said for the others to compare; theirs, compared with ours
+    const heads = room.heads ?? {};
+    const digest = headsDigest(heads);
+    let hdSaid: { room: string; at: number; digest: string } | undefined;
+    if (pqOn && !g.gone && Object.keys(heads).length && dueToSay(g.hdSaid, here, at, digest)) {
+      for (const body of headsBodies(heads)) {
+        await api.send(room.id, body, 'action');
+      }
+      hdSaid = { room: here, at, digest };
+    }
+    const newSplit = (pqOn ? splitsFrom(heads, records) : []).filter(
+      s => g.split?.[s.author]?.seq !== s.seq,
+    );
     const wires = records
       .map(m => ({ m, w: decodeWire(m.body) }))
       .filter((x): x is { m: RoomMessage; w: NonNullable<typeof x.w> } => !!x.w)
@@ -664,7 +678,9 @@ export const createGroups = (deps: GroupDeps) => {
       !Object.keys(said).length &&
       !newPq &&
       !pqSaid &&
-      !newConflict.length
+      !newConflict.length &&
+      !hdSaid &&
+      !newSplit.length
     ) {
       return undefined;
     }
@@ -699,6 +715,18 @@ export const createGroups = (deps: GroupDeps) => {
               }
             : {}),
           ...(pqSaid ? { pqSaid } : {}),
+          ...(hdSaid ? { hdSaid } : {}),
+          // a member who signed two versions: the first split seen for them stays
+          ...(newSplit.length
+            ? {
+                split: {
+                  ...Object.fromEntries(
+                    newSplit.map(s => [s.author, { seq: s.seq, by: s.by, at: Date.now() }]),
+                  ),
+                  ...cur.split,
+                },
+              }
+            : {}),
           // two keys said for one member: neither is pinned, and the person is told
           ...(newConflict.length
             ? { pqConflict: [...(cur.pqConflict ?? []), ...newConflict] }

@@ -325,6 +325,7 @@ export const createPeopleService = (
         ...(rec.kind !== 'group' ? { shardFor: pairShard(rec.secret) } : {}),
         now: () => Math.floor(now() / 1000),
         ...(rec.head ? { head: rec.head } : {}),
+        ...(rec.heads ? { heads: rec.heads } : {}),
       },
     );
     const made = { room, me: identity.pubkey };
@@ -417,9 +418,10 @@ export const createPeopleService = (
     // a card's room is not a conversation: nothing in it is ever shown as chat
     const patch =
       handle && (proto.length || moving)
-        ? await handle(rec, moving ? msgs : proto, api)
+        ? await handle({ ...rec, heads: room.authorHeads() }, moving ? msgs : proto, api)
         : undefined;
     const head = room.chainHead();
+    const heads = room.authorHeads();
     // a window that failed is read again next time, and so is the one still filling
     const failed = res.dropped.flatMap(d =>
       d.kind === 'unreachable' ? [Number(d.hash.slice('window:'.length))] : [],
@@ -427,7 +429,7 @@ export const createPeopleService = (
     const since = failed.length ? Math.min(...failed) : until < current ? until + 1 : current;
     // a room that moved to a new secret in this pass reads its new room from the start
     await updateRoom(rec.id, r =>
-      r.secret !== rec.secret ? r : { ...(patch ? patch(r) : r), head, since },
+      r.secret !== rec.secret ? r : { ...(patch ? patch(r) : r), head, heads, since },
     );
     return unreachable ? 'unreachable' : oversize ? 'oversize' : 'checked';
   };

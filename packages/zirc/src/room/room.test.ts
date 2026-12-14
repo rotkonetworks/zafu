@@ -23,6 +23,8 @@ import {
   roomShard,
   roomShardFromSecret,
   followHeads,
+  headClaims,
+  splitsIn,
   type RoomConfig,
   type RoomMessage,
   type RoomIdentity,
@@ -1689,5 +1691,37 @@ describe('room - heads remembered across reads (forks)', () => {
     const first = followHeads({}, [rec(1, 'A'), rec(1, 'B')], 'me');
     expect(first.forks).toHaveLength(1);
     expect(followHeads(first.heads, [rec(1, 'A'), rec(1, 'B')], 'me').forks).toEqual([]);
+  });
+
+  it('honest advancing seqs keep no other hashes', () => {
+    let heads = followHeads({}, [rec(1, 'A')], 'me').heads;
+    heads = followHeads(heads, [rec(2, 'B', 'A')], 'me').heads;
+    heads = followHeads(heads, [rec(3, 'C', 'B')], 'me').heads;
+    expect(heads['a']).toEqual({ seq: 3, hash: 'C' });
+  });
+});
+
+describe('room - members comparing heads (splits)', () => {
+  const mine = { x: { seq: 5, hash: 'X', also: ['Y'] }, z: { seq: 2, hash: 'Z' } };
+  it('a hash at a seen seq this reader never saw is a split', () => {
+    expect(splitsIn(mine, [{ author: 'z', seq: 2, hash: 'W' }], 'c')).toEqual([
+      { author: 'z', seq: 2, hash: 'W' },
+    ]);
+  });
+  it("a race seen by both, another seq, or anyone's own chain is not", () => {
+    const claims = [
+      { author: 'x', seq: 5, hash: 'Y' },
+      { author: 'x', seq: 5, hash: 'X' },
+      { author: 'z', seq: 3, hash: 'Q' },
+      { author: 'c', seq: 1, hash: 'Q' },
+    ];
+    expect(splitsIn({ ...mine, c: { seq: 1, hash: 'C' } }, claims, 'c')).toEqual([]);
+  });
+  it('heads are claimed with every hash held at the head', () => {
+    expect(headClaims(mine)).toEqual([
+      { author: 'x', seq: 5, hash: 'X' },
+      { author: 'x', seq: 5, hash: 'Y' },
+      { author: 'z', seq: 2, hash: 'Z' },
+    ]);
   });
 });
