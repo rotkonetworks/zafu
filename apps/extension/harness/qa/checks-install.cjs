@@ -174,15 +174,20 @@ module.exports = {
         await c.shot(pg, 'home');
         const t = L.flat(await L.text(pg));
         const s = await z.storage();
+        // backed up per wallet since 98eca66ca: the 3-word check marks the phrase wallet
+        const vaults = Array.isArray(s.vaults) ? s.vaults : [];
+        const backedUp = vaults.some(
+          v => v.type === 'mnemonic' && v.insensitive?.backedUp === true,
+        );
         const ok =
           r.words === 24 &&
           /wallet ready/.test(r.heading) &&
           /zcash/.test(t) &&
           JSON.stringify(s.enabledNetworks) === '["zcash"]' &&
-          s.seedPhraseBackedUp === true;
+          backedUp === true;
         return {
           status: ok ? 'pass' : 'fail',
-          note: `revealed ${r.words} words, 3-word check passed, "${r.heading}"; home "${t.slice(0, 60)}"; enabledNetworks ${JSON.stringify(s.enabledNetworks)}, backedUp ${s.seedPhraseBackedUp} (${c.dir}/home.png)`,
+          note: `revealed ${r.words} words, 3-word check passed, "${r.heading}"; home "${t.slice(0, 60)}"; enabledNetworks ${JSON.stringify(s.enabledNetworks)}, backedUp ${backedUp} (${c.dir}/home.png)`,
         };
       } finally {
         await z.close();

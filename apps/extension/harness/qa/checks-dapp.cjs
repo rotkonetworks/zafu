@@ -57,6 +57,8 @@ module.exports = {
     title: 'passkey create and sign-in, virtual authenticator as the fallback',
     run: c =>
       withDapp(c, async (z, d, page) => {
+        // passkeys are a switch that starts off (#253): turned on, as in settings > features
+        await z.set({ capabilityModes: { passkey: 'enabled' } });
         // the platform side: a CDP virtual authenticator, so a refusal would still have somewhere to go
         const cdp = await z.ctx.newCDPSession(page);
         await cdp.send('WebAuthn.enable');
