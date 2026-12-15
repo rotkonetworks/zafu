@@ -27,7 +27,7 @@
  */
 
 import { x25519 } from '@noble/curves/ed25519';
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import {
   ContactRelay,
   PRESENCE_BLOB_BYTES,
@@ -41,7 +41,16 @@ import {
 import type { ZafuDiscoveredContact } from '@zafu/protocol';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
-import { deriveRelationshipKeys, discoverySecret, xidOf, type OnlineVisibility } from './identity';
+import {
+  deriveRelationshipKeys,
+  discoverySecret,
+  xidOf,
+  type MikeHalf,
+  type OnlineVisibility,
+} from './identity';
+import { sessionExtStorage } from '@repo/storage-chrome/session';
+import { fromB64url, mikeKeyOf, readStoredCardV2 } from '@repo/wallet/networks/zcash/card-v2';
+import { mikeKey, mikeShared, pqContactsOn } from './mike';
 import { isMutual, normalizeSite, type Contact } from './contacts';
 
 /** gradual online visibility policy: who may see you online (and whom you see) */
@@ -145,32 +154,137 @@ export const computeContactHandle = (secret: Uint8Array, appScope: string): stri
  * or one you have not given your card yet. They are simply not discoverable
  * until cards are exchanged. Secrets for contacts that vanished or changed
  * are zeroized and dropped.
+ *
+ * A contact whose latest card and the card you last gave them both carry a
+ * MIKE key is found under the hybrid secret, which only `pqContacts` can
+ * compute. Each side sees the same two cards, so both move together once the
+ * updates have crossed. With the experiment off such a contact is left out
+ * until your update without the key reaches them, never found under an
+ * X25519 secret their side no longer uses.
  */
-export const deriveContactRootSecrets = (
+export const deriveContactRootSecrets = async (
   contacts: readonly Contact[],
   mnemonic: string,
   walletId: string,
+): Promise<Map<string, DiscoveryPeerKeys>> => {
+  const mikes = await mikeHalves(contacts, mnemonic, walletId);
+  try {
+    return rootSecretsWith(contacts, mnemonic, walletId, mikes);
+  } finally {
+    mikes?.forEach(m => m.shared.fill(0));
+  }
+};
+
+const theirMikes = new Map<string, string | undefined>(); // card b64 -> its MIKE key
+
+/** their MIKE key, when their latest card and the one you gave them both carry one */
+const mikeOf = (c: Contact): string | undefined => {
+  if (!c.given?.mike || !c.cardV2) {
+    return undefined;
+  }
+  if (!theirMikes.has(c.cardV2)) {
+    let key: string | undefined;
+    try {
+      const card = readStoredCardV2(fromB64url(c.cardV2));
+      key = card ? mikeKeyOf(card) : undefined;
+    } catch {
+      key = undefined;
+    }
+    theirMikes.set(c.cardV2, key);
+  }
+  return theirMikes.get(c.cardV2);
+};
+
+const linkOf = (c: Contact): string => {
+  const { rel, pairKa, zid } = c as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
+  return `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}:${mikeOf(c) ?? ''}`;
+};
+
+/**
+ * The MIKE halves the derivation below needs, worked out first: the wasm is
+ * async, and the derivation must not yield between zeroing an old secret and
+ * caching the new one. Nothing to do (no await at all) without a MIKE contact;
+ * `null` when there are some and the experiment is off.
+ */
+const mikeHalves = async (
+  contacts: readonly Contact[],
+  mnemonic: string,
+  walletId: string,
+): Promise<Map<string, MikeHalf> | null> => {
+  const want = contacts.filter(
+    c => mikeOf(c) && isMutual(c, walletId) && rootSecretCache.get(c.id)?.link !== linkOf(c),
+  );
+  const out = new Map<string, MikeHalf>();
+  if (!contacts.some(c => mikeOf(c) && isMutual(c, walletId))) {
+    return out;
+  }
+  if (!(await pqContactsOn())) {
+    return null;
+  }
+  const held = (await sessionExtStorage.get('mikeShared')) ?? {};
+  let added = false;
+  for (const c of want) {
+    const keys = deriveRelationshipKeys(mnemonic, c.rel!.gen, c.rel!.j);
+    const theirs = mikeOf(c)!;
+    // the slot names the relationship (by its public X25519 key) and their key
+    const slot = bytesToHex(sha256(new TextEncoder().encode(`${keys.kaPublicKey}:${theirs}`)));
+    try {
+      const kept = held[slot]?.split(':');
+      const [shared, mine] =
+        kept?.length === 2
+          ? [hexToBytes(kept[0]!), kept[1]!]
+          : [await mikeShared(keys.mikeSeed, theirs), await mikeKey(keys.mikeSeed)];
+      if (!kept) {
+        held[slot] = `${bytesToHex(shared)}:${mine}`;
+        added = true;
+      }
+      out.set(c.id, { shared, mine, theirs });
+    } catch {
+      // an invalid stored MIKE key: this contact fails closed below
+    } finally {
+      keys.seed.fill(0);
+      keys.kaSeed.fill(0);
+      keys.mikeSeed.fill(0);
+      keys.falconedSeed.fill(0);
+      keys.xwingSeed.fill(0);
+    }
+  }
+  if (added) {
+    await sessionExtStorage.set('mikeShared', held);
+  }
+  return out;
+};
+
+const rootSecretsWith = (
+  contacts: readonly Contact[],
+  mnemonic: string,
+  walletId: string,
+  mikes: Map<string, MikeHalf> | null,
 ): Map<string, DiscoveryPeerKeys> => {
   const out = new Map<string, DiscoveryPeerKeys>();
   const liveIds = new Set<string>();
   for (const contact of contacts) {
-    if (!isMutual(contact, walletId)) {
+    if (!isMutual(contact, walletId) || (mikeOf(contact) && !mikes)) {
       continue;
     }
     const { rel, pairKa, zid } = contact as Required<Pick<Contact, 'rel' | 'pairKa' | 'zid'>>;
     liveIds.add(contact.id);
-    const link = `${rel.walletId}:${rel.gen}:${rel.j}:${pairKa}:${zid}`;
+    const link = linkOf(contact);
     const cached = rootSecretCache.get(contact.id);
     if (cached?.link === link) {
       out.set(contact.id, cached.peer);
       continue;
     }
     cached?.peer.secret.fill(0); // a new card - the old secret is dead
+    const mike = mikeOf(contact) ? mikes?.get(contact.id) : undefined;
     try {
+      if (mikeOf(contact) && !mike) {
+        throw new Error('no MIKE half');
+      }
       const keys = deriveRelationshipKeys(mnemonic, rel.gen, rel.j);
       try {
         const peer: DiscoveryPeerKeys = {
-          secret: discoverySecret(keys.kaSeed, pairKa, keys.xid, xidOf(zid)),
+          secret: discoverySecret(keys.kaSeed, pairKa, keys.xid, xidOf(zid), mike),
           myPubHex: keys.kaPublicKey,
           friendPubHex: pairKa,
         };
@@ -179,6 +293,8 @@ export const deriveContactRootSecrets = (
       } finally {
         keys.seed.fill(0);
         keys.kaSeed.fill(0);
+        keys.mikeSeed.fill(0);
+        keys.falconedSeed.fill(0);
         keys.xwingSeed.fill(0);
       }
     } catch {
@@ -300,7 +416,7 @@ export const discoverForScope = async (args: {
   if (args.policy?.visibility === 'off') {
     return [];
   }
-  const secrets = deriveContactRootSecrets(args.contacts, args.mnemonic, args.walletId);
+  const secrets = await deriveContactRootSecrets(args.contacts, args.mnemonic, args.walletId);
   const peers = buildDiscoveryPeers(args.contacts, args.appScope, secrets, args.policy);
   const siteHandles = new Map<string, string>();
   for (const contact of args.contacts) {

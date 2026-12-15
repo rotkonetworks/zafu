@@ -38,3 +38,16 @@ export {
 export { SEAL_SUITE_XWING, sealXWing, openXWing } from './sealed';
 
 export { PQ_KEY_AUTH_DOMAIN, pqKeyAuthMessage } from './pq-key-auth';
+
+export {
+  emptyRatchet,
+  sealLine,
+  openLine,
+  SEAL_OVERHEAD,
+  MAX_SKIPPED,
+  SKIP_TTL,
+  type RatchetState,
+  type RatchetStatics,
+  type RatchetDeps,
+  type OpenResult,
+} from './ratchet';

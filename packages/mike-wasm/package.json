@@ -1,0 +1,14 @@
+{
+  "name": "@repo/mike-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT AND Apache-2.0",
+  "description": "MIKE post-quantum NIKE (RigorousMIKE I) wasm bindings for zafu contact key agreement",
+  "type": "module",
+  "main": "mike_wasm.js",
+  "exports": {
+    ".": "./mike_wasm.js"
+  },
+  "types": "mike_wasm.d.ts",
+  "sideEffects": false
+}

@@ -11,6 +11,7 @@
 import { createHttpRelayTransport } from '@zafu/zid';
 import { relayLimitsFor } from '@zafu/zirc/room';
 import { identityOf } from './keys';
+import { roomPqOf } from './room-pq';
 import { useStore } from '../state';
 import {
   deriveRelationshipKeys,
@@ -21,7 +22,13 @@ import {
 } from '../state/identity';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
-import { readEncryptedWithMigration } from '../state/encrypted-storage';
+import {
+  readEncrypted,
+  readEncryptedWithMigration,
+  writeEncrypted,
+} from '../state/encrypted-storage';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import type { LocalStorageState } from '@repo/storage-chrome/local';
 import type { Contact } from '../state/contacts';
 import { createPairs } from './pairs';
 import { createInvites } from './invites';
@@ -30,6 +37,8 @@ import { createCards } from './cards';
 import { foldFrost, frostOps } from './frost-room';
 import { onDealAsk } from './deal';
 import { createPairPq } from './pair-pq';
+import { createSessions } from './session';
+import { experimentOnNow } from '../hooks/experiments';
 import { deliveryOps, onSeen } from './delivery';
 import { createLeaderless } from './lx';
 import { compileEgress, describeEgress, type EgressInputs } from '../net/egress-policy';
@@ -165,6 +174,28 @@ export const askingOf = (rooms: PeopleRoom[]): PeopleAsking[] =>
     return waiting && r.until ? [{ walletId: r.walletId, n: 1, until: r.until }] : [];
   });
 
+const INSTALL_SECRET = 'zidInstallSecret' as keyof LocalStorageState;
+let install: Promise<Uint8Array> | undefined;
+
+/** this install's own secret, made once: never in a backup, so a restore is a new device */
+const installSecret = (): Promise<Uint8Array> =>
+  (install ??= (async () => {
+    const kept = await readEncrypted<string>(localExtStorage, sessionExtStorage, INSTALL_SECRET);
+    if (kept) {
+      return hexToBytes(kept);
+    }
+    const made = crypto.getRandomValues(new Uint8Array(32));
+    if (
+      !(await writeEncrypted(localExtStorage, sessionExtStorage, INSTALL_SECRET, bytesToHex(made)))
+    ) {
+      throw new Error('locked: the install secret cannot be kept');
+    }
+    return made;
+  })()).catch(e => {
+    install = undefined;
+    throw e;
+  });
+
 export const peopleDeps: PeopleDeps = {
   readRooms,
   writeRooms: async rooms => {
@@ -175,7 +206,10 @@ export const peopleDeps: PeopleDeps = {
   readThreads,
   writeThreads,
   walletId: async () => useStore.getState().keyRing.selectedKeyInfo?.id,
-  identity: async room => identityOf(await keysFor(room)),
+  identity: async room => {
+    const keys = await keysFor(room);
+    return identityOf(keys, roomPqOf(room, keys));
+  },
   gate: async relay => peopleGate(await readEgressInputs(), relay),
   transport: (relay, size, signal) =>
     createHttpRelayTransport({
@@ -185,6 +219,7 @@ export const peopleDeps: PeopleDeps = {
     }),
   status: s => chrome.storage.session.set({ [PEOPLE_STATUS_KEY]: s }),
   online: () => navigator.onLine,
+  lines: createSessions({ relKeys, installSecret, on: () => experimentOnNow('pqSessions') }),
 };
 
 export type PeopleOp = (
@@ -291,6 +326,8 @@ export const startPeopleRelay = (
           k.seed.fill(0);
           k.xwingSeed.fill(0);
           (k as Partial<RelationshipKeys>).kaSeed?.fill(0);
+          (k as Partial<RelationshipKeys>).mikeSeed?.fill(0);
+          (k as Partial<RelationshipKeys>).falconedSeed?.fill(0);
         });
         keys.clear();
         void chrome.storage.session.remove(SESSION_FLAG);

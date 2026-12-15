@@ -46,9 +46,15 @@
  *                    0x02 records, whose `ts` was already signed. The AEAD's
  *                    AAD binds the window too, but every member can recompute
  *                    it, so it is not what stops a member.
- *   tamper-evidence  each author's records form a hash chain (`prev`). Rewriting
- *                    your own history is detectable by anyone who saw the earlier
- *                    link.
+ *   tamper-evidence  each author's records form a hash chain (`prev`). The relay
+ *                    holds no signing key, so it cannot rewrite a chain, only
+ *                    withhold records (a gap). A fork, two records at one seq or
+ *                    a next record off the seen head, is therefore always signed
+ *                    by the author: their two devices racing, or the author
+ *                    equivocating. A reader that keeps the heads it saw
+ *                    ({@link RoomConfig.heads}) is told of one across reads
+ *                    ({@link RoomSync.forks}); both records are kept, since the
+ *                    honest race looks the same.
  *   fixed-size writes  every message blob is the same length, so the relay cannot
  *                    tell a one-character reply from a paragraph.
  *
@@ -64,6 +70,10 @@
  *     derive from it, and the derivation is a KDF, not a ratchet with compromise
  *     healing. Rotating the room secret (a new room, or a re-invite) is the
  *     remedy, and it is a deliberate act, not automatic.
+ *   - No agreement between readers. An author who signs two versions and a relay
+ *     that serves each member only one can show members different histories,
+ *     and no single reader sees a fork. Catching it needs members to compare
+ *     the heads they hold; `heads` is kept for that.
  *   - No global order. Each author's `ts` is their own clock's claim; the relay
  *     stores a set, not a sequence. The chain orders one author's messages
  *     relative to each other, nothing more.
@@ -129,11 +139,22 @@ const ROOM_BOUND_VERSION = 0x04;
 /** domain tag in front of a 0x04 record's signed bytes */
 const RECORD_SIG_DOMAIN = 'zirc-record-v4';
 
+/**
+ * Record version with a signature of its own length: 0x04's layout and
+ * context, then `u16 length ‖ signature` (a post-quantum identity's, e.g.
+ * ed25519 ‖ falconed, 794 bytes), under its own domain tag. Written only by an
+ * identity that offers `signLong`; presence keeps 0x04.
+ */
+const ROOM_LONG_SIG_VERSION = 0x05;
+const RECORD_SIG_DOMAIN_LONG = 'zirc-record-v5';
+/** the most a long signature may take, and what a long record budgets for it */
+export const MAX_LONG_SIG_BYTES = 800;
+
 /** a record's `ts` may sit this many windows either side of the one it is in */
 const TS_WINDOW_SKEW = 1;
 
 /** versions a reader will open, newest first. */
-const ROOM_READ_VERSIONS: readonly number[] = [0x04, 0x03, 0x02, 0x01];
+const ROOM_READ_VERSIONS: readonly number[] = [0x05, 0x04, 0x03, 0x02, 0x01];
 
 /** the first version that carries a recipient field. */
 const RECIPIENT_FIELD_VERSION = 0x02;
@@ -289,8 +310,26 @@ export interface RoomIdentity {
   readonly name?: string;
   /** sign bytes, hex signature back. */
   sign(data: Uint8Array): Promise<string>;
-  /** verify a signature against a pubkey. */
+  /** verify a signature against a pubkey (short, or long from a 0x05 record). */
   verify(data: Uint8Array, sig: string, pubkey: string): Promise<boolean>;
+  /**
+   * A post-quantum signature, hex, at most {@link MAX_LONG_SIG_BYTES}: with it
+   * this member's messages go out as 0x05 records. Offer it only where every
+   * reader opens 0x05.
+   */
+  signLong?(data: Uint8Array): Promise<string>;
+  /**
+   * The author signs long now (their key is pinned to a post-quantum one): a
+   * message record of theirs with a short signature is refused, so a forged
+   * classical key cannot speak for them. Presence is not asked.
+   */
+  requiresLong?(author: string): boolean;
+  /**
+   * The part of a signature that names its record (hex): what every reader can
+   * check, so a copy re-sealed with another unverifiable tail is the same
+   * record, not a second one in the author's chain. The whole signature when absent.
+   */
+  sigBinding?(sig: string): string;
 }
 
 export interface RoomConfig {
@@ -360,6 +399,12 @@ export interface RoomConfig {
    * seq 0 and re-signing a `(seq, prev)` pair this author already used.
    */
   head?: { seq: number; hash: string };
+  /**
+   * Every other author's head as this reader last saw it, from
+   * {@link Room.authorHeads}. Pass it back so a later read that rewrites or
+   * forks a chain past what was seen is reported in {@link RoomSync.forks}.
+   */
+  heads?: Record<string, AuthorHead>;
 }
 
 /** a message as it arrives from the room, after verification. */
@@ -421,7 +466,126 @@ export interface RoomSync {
    * missing - and the reason a visitor has to be told what sealing buys.
    */
   sealed: number;
+  /**
+   * Chains that no longer match what this reader saw before: a record at a
+   * seen seq with another hash, or the next seq not linking to the seen head.
+   * Always author-signed (the relay has no key): one person's two devices
+   * writing the same seq at once, or the author equivocating. The records are
+   * still returned.
+   */
+  forks: ChainFork[];
 }
+
+/** one chain that moved away from what this reader saw (see {@link RoomSync.forks}) */
+export interface ChainFork {
+  author: string;
+  /** the seq whose record changed */
+  seq: number;
+  /** the hash this reader saw there before */
+  seen: string;
+  /** the hash the room holds there now */
+  now: string;
+}
+
+/** an author's head as a reader saw it; `also`: other records at that seq, already reported */
+export interface AuthorHead {
+  seq: number;
+  hash: string;
+  also?: string[];
+}
+
+/**
+ * Follow other authors' chains from the heads a reader saw before. A new
+ * record at the seen seq, two records at one seq, or a next record that does
+ * not link to the head is a fork, reported once: the head remembers what it
+ * reported. Older seqs are not checked (only heads are kept), and a gap is
+ * not a fork: windows the reader did not read are not the relay's doing.
+ */
+export const followHeads = (
+  heads: Readonly<Record<string, AuthorHead>>,
+  messages: readonly RoomMessage[],
+  self: string,
+): { heads: Record<string, AuthorHead>; forks: ChainFork[] } => {
+  const next = { ...heads };
+  const forks: ChainFork[] = [];
+  const bySeq = new Map<string, Map<number, RoomMessage[]>>();
+  for (const m of messages) {
+    if (m.author === self || m.seq <= 0) {
+      continue;
+    }
+    const seqs = bySeq.get(m.author) ?? new Map<number, RoomMessage[]>();
+    seqs.set(m.seq, [...(seqs.get(m.seq) ?? []).filter(x => x.hash !== m.hash), m]);
+    bySeq.set(m.author, seqs);
+  }
+  for (const [author, seqs] of bySeq) {
+    for (const seq of [...seqs.keys()].sort((a, b) => a - b)) {
+      const at = seqs.get(seq)!.sort((a, b) => (a.hash < b.hash ? -1 : 1));
+      const h = next[author];
+      if (h && seq < h.seq) {
+        continue;
+      }
+      const known = h ? [h.hash, ...(h.also ?? [])] : [];
+      const fork = (seen: string, now: string, s = seq) =>
+        forks.push({ author, seq: s, seen, now });
+      let keep: string;
+      if (h?.seq === seq) {
+        const fresh = at.filter(m => !known.includes(m.hash));
+        fresh.forEach(m => fork(h.hash, m.hash));
+        keep = at.some(m => m.hash === h.hash) ? h.hash : at[0]!.hash;
+      } else {
+        const follows = h && seq === h.seq + 1;
+        const linked = follows ? at.filter(m => !m.prev || known.includes(m.prev)) : at;
+        if (follows) {
+          at.filter(m => !linked.includes(m)).forEach(m => fork(h.hash, m.prev, h.seq));
+        }
+        keep = (linked[0] ?? at[0]!).hash;
+        at.filter(m => m.hash !== keep).forEach(m => fork(keep, m.hash));
+      }
+      // only this seq's hashes: a hash from an older seq says nothing here
+      const here = h?.seq === seq ? [...known, ...at.map(m => m.hash)] : at.map(m => m.hash);
+      const also = [...new Set(here)].filter(x => x !== keep);
+      next[author] = { seq, hash: keep, ...(also.length ? { also } : {}) };
+    }
+  }
+  return { heads: next, forks };
+};
+
+/** one record a member says they hold: `author`'s chain at `seq` is `hash` */
+export interface HeadClaim {
+  author: string;
+  seq: number;
+  hash: string;
+}
+
+/** the claims a member makes from their heads: every hash they hold at each head */
+export const headClaims = (heads: Readonly<Record<string, AuthorHead>>): HeadClaim[] =>
+  Object.entries(heads).flatMap(([author, h]) =>
+    [h.hash, ...(h.also ?? [])].map(hash => ({ author, seq: h.seq, hash })),
+  );
+
+/**
+ * Where another member holds a record this reader never saw at a seq it did
+ * see: the author signed two versions and the relay showed each member one.
+ * Only equal seqs compare (no history is kept). A claim is not proof, but a
+ * member who invents one is misbehaving too, so a split means someone here
+ * is equivocating either way. Claims about the claimer's own chain are
+ * skipped (a head of your own says nothing), and `heads` never holds the
+ * reader's own (see {@link followHeads}).
+ */
+export const splitsIn = (
+  heads: Readonly<Record<string, AuthorHead>>,
+  claims: readonly HeadClaim[],
+  claimer: string,
+): HeadClaim[] =>
+  claims.filter(c => {
+    const h = heads[c.author];
+    return (
+      c.author !== claimer &&
+      h?.seq === c.seq &&
+      c.hash !== h.hash &&
+      !(h.also ?? []).includes(c.hash)
+    );
+  });
 
 // ---------------------------------------------------------------------------
 // bytes, hex, base64url
@@ -749,7 +913,12 @@ const signedMessage = (
   ctx: { appScopeHash: Uint8Array; shardHash: Uint8Array },
 ): Uint8Array =>
   version >= ROOM_BOUND_VERSION
-    ? concat([lpText(RECORD_SIG_DOMAIN), ctx.appScopeHash, ctx.shardHash, record])
+    ? concat([
+        lpText(version >= ROOM_LONG_SIG_VERSION ? RECORD_SIG_DOMAIN_LONG : RECORD_SIG_DOMAIN),
+        ctx.appScopeHash,
+        ctx.shardHash,
+        record,
+      ])
     : record;
 
 /**
@@ -781,7 +950,7 @@ export const maxBodyBytes = (
     },
     version,
   ).length +
-    SIG_HEX / 2);
+    (version >= ROOM_LONG_SIG_VERSION ? 2 + MAX_LONG_SIG_BYTES : SIG_HEX / 2));
 
 /** the room, as seen by one member. */
 export class Room {
@@ -804,16 +973,18 @@ export class Room {
 
   /**
    * This author's chain head. Every message carries its own `seq` and the hash
-   * of the one before it, and the tag is keyed by `seq` - so two messages with
-   * the same seq are the same entry as far as the relay is concerned, and the
-   * second would overwrite the first. The counter therefore lives here, never in
-   * a caller's default, and {@link sync} adopts whatever the room already holds
-   * so a reload continues the chain instead of colliding with it. A caller that
+   * of the one before it. Tags are random, so two messages at one seq both stay
+   * at the relay, but readers see a fork in this author's chain. The counter
+   * therefore lives here, never in a caller's default, and {@link sync} adopts
+   * whatever the room already holds so a reload continues the chain instead of
+   * colliding with it. A caller that
    * persists the head and hands it back via {@link RoomConfig.head} gets that
    * continuation across sessions too, and a relay reply below it is refused.
    */
   private seq = 0;
   private head = '';
+  /** other authors' heads as this reader saw them (see {@link followHeads}) */
+  private heads: Record<string, AuthorHead> = {};
 
   constructor(
     private readonly identity: RoomIdentity,
@@ -841,6 +1012,7 @@ export class Room {
     this.isPublic = config.public ?? false;
     this.seq = config.head?.seq ?? 0;
     this.head = config.head?.hash ?? '';
+    this.heads = { ...config.heads };
   }
 
   /** resolve derived coordinates once, then reuse; a per-window shard per window. */
@@ -960,7 +1132,9 @@ export class Room {
     const name = opts.name ?? this.identity.name ?? this.identity.pubkey.slice(0, 8);
     const to = opts.to ?? '';
     const bytes = enc.encode(body);
-    const room = maxBodyBytes(name, to, ROOM_VERSION, this.plaintextBytes);
+    const long = this.identity.signLong;
+    const version = long ? ROOM_LONG_SIG_VERSION : ROOM_VERSION;
+    const room = maxBodyBytes(name, to, version, this.plaintextBytes);
     if (bytes.length > room) {
       throw new Error(`room: message is ${bytes.length} bytes, the limit is ${room}`);
     }
@@ -969,17 +1143,29 @@ export class Room {
     const prev = opts.prev ?? (seq === 1 ? '' : this.head);
     const ts = this.now();
     const rec = { kind, ts, seq, prev, author: this.identity.pubkey, to, name, body };
-    const record = recordBytes(rec, ROOM_VERSION, epoch);
-    const signed = signedMessage(record, ROOM_VERSION, { appScopeHash, shardHash });
-    const sig = await this.identity.sign(signed);
-    if (sig.length !== SIG_HEX) {
+    const record = recordBytes(rec, version, epoch);
+    const signed = signedMessage(record, version, { appScopeHash, shardHash });
+    const sig = long ? await long.call(this.identity, signed) : await this.identity.sign(signed);
+    const sigBytes = fromHex(sig);
+    if (
+      long
+        ? sig.length % 2 !== 0 || sigBytes.length === 0 || sigBytes.length > MAX_LONG_SIG_BYTES
+        : sig.length !== SIG_HEX
+    ) {
       throw new Error('room: identity returned a malformed signature');
     }
 
-    const hash = toHex(await sha256(concat([signed, fromHex(sig)])));
-    const sigBytes = fromHex(sig);
+    const hash = toHex(
+      await sha256(concat([signed, fromHex(this.identity.sigBinding?.(sig) ?? sig)])),
+    );
     const plaintext = new Uint8Array(this.plaintextBytes);
-    plaintext.set(concat([record, sigBytes]));
+    plaintext.set(
+      concat([
+        record,
+        ...(long ? [Uint8Array.of(sigBytes.length >> 8, sigBytes.length & 0xff)] : []),
+        sigBytes,
+      ]),
+    );
     // the remaining bytes are the pad; zeroes are inside the AEAD, so they leak
     // nothing an attacker can use, and the size is constant either way.
 
@@ -1333,7 +1519,9 @@ export class Room {
     messages.sort((a, b) => a.epoch - b.epoch || a.ts - b.ts || (a.author < b.author ? -1 : 1));
     verifyChains(messages, dropped);
     this.adoptChainHead(messages, dropped);
-    return { messages, present, dropped, sealed };
+    const followed = followHeads(this.heads, messages, this.identity.pubkey);
+    this.heads = followed.heads;
+    return { messages, present, dropped, sealed, forks: followed.forks };
   }
 
   /**
@@ -1394,6 +1582,11 @@ export class Room {
     this.head = top.hash;
   }
 
+  /** other authors' heads as this reader last saw them; persist and pass back as `heads` */
+  authorHeads(): Record<string, AuthorHead> {
+    return { ...this.heads };
+  }
+
   /** this author's chain head - the seq the next message will carry, minus one. */
   chainHead(): { seq: number; hash: string } {
     return { seq: this.seq, hash: this.head };
@@ -1416,7 +1609,12 @@ export class Room {
       if (typeof body === 'string') {
         return body;
       }
-      const { sigAt, ...fields } = body;
+      const { sigAt, sigLen, ...fields } = body;
+      // what counts is the signature's length, not the version byte: a 0x05 record
+      // can carry a 64-byte signature as well
+      if (sigLen <= SIG_HEX / 2 && this.identity.requiresLong?.(fields.author)) {
+        return 'short signature from a post-quantum author';
+      }
       // a direct message has to be addressed to this member: the key already
       // enforces it, and this makes the record say so too.
       if (kind === 'dm' && fields.to !== this.identity.pubkey) {
@@ -1436,12 +1634,14 @@ export class Room {
         body.version,
         ctx,
       );
-      const sig = toHex(plain.subarray(sigAt, sigAt + SIG_HEX / 2));
+      const sig = toHex(plain.subarray(sigAt, sigAt + sigLen));
       if (!(await this.identity.verify(signed, sig, fields.author))) {
         return 'bad signature';
       }
       return {
-        hash: toHex(await sha256(concat([signed, fromHex(sig)]))),
+        hash: toHex(
+          await sha256(concat([signed, fromHex(this.identity.sigBinding?.(sig) ?? sig)])),
+        ),
         author: body.author,
         name: body.name,
         seq: body.seq,
@@ -1485,7 +1685,7 @@ export class Room {
       fan.version,
       ctx,
     );
-    const sig = toHex(plain.subarray(fan.sigAt, fan.sigAt + SIG_HEX / 2));
+    const sig = toHex(plain.subarray(fan.sigAt, fan.sigAt + fan.sigLen));
     return (await this.identity.verify(signed, sig, fan.author)) ? fan : 'bad signature';
   }
 
@@ -1517,6 +1717,8 @@ interface DecodedFields {
   body: string;
   /** where this record's signature starts (length-prefixed fields end here). */
   sigAt: number;
+  /** the signature's length: 64, or what a 0x05 record says */
+  sigLen: number;
 }
 
 const u32From = (b: Uint8Array, at: number): number =>
@@ -1545,7 +1747,12 @@ const lpFrom = (b: Uint8Array, at: number): { text: string; next: number } | nul
  * (the signature rides inside the sealed plaintext), 0 for a presence record
  * (its author is already authenticated by the AEAD's tag and the tag's owner).
  */
-function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): DecodedFields | string {
+function decodeRecord(
+  plain: Uint8Array,
+  kind: RoomKind,
+  sigBytesIn: number,
+): DecodedFields | string {
+  let sigBytes = sigBytesIn;
   const version = plain[0] ?? 0;
   if (!ROOM_READ_VERSIONS.includes(version)) {
     return `unsupported record version ${version}`;
@@ -1592,7 +1799,18 @@ function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): Deco
   if (!body) {
     return 'malformed body field';
   }
-  const sigAt = body.next;
+  // a 0x05 record says how long its signature is
+  let sigAt = body.next;
+  if (version >= ROOM_LONG_SIG_VERSION) {
+    if (sigAt + 2 > plain.length) {
+      return 'record too short for its signature';
+    }
+    sigBytes = ((plain[sigAt] ?? 0) << 8) | (plain[sigAt + 1] ?? 0);
+    sigAt += 2;
+    if (sigBytes === 0 || sigBytes > MAX_LONG_SIG_BYTES) {
+      return 'malformed signature length';
+    }
+  }
   if (sigAt + sigBytes > plain.length) {
     return 'record too short for its signature';
   }
@@ -1614,6 +1832,7 @@ function decodeRecord(plain: Uint8Array, kind: RoomKind, sigBytes: number): Deco
     name: name.text,
     body: body.text,
     sigAt,
+    sigLen: sigBytes,
   };
 }
 

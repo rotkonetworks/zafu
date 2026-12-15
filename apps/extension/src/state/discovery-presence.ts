@@ -133,13 +133,13 @@ export const createDiscoveryPresence = (
 
   const allMutualPeersFor = async (origin: string, r: Ready): Promise<DiscoveryPeer[]> => {
     const contacts = await deps.contacts();
-    const secrets = deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
+    const secrets = await deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
     return buildDiscoveryPeers(contacts, origin, secrets);
   };
 
   const peersFor = async (origin: string, r: Ready): Promise<DiscoveryPeer[]> => {
     const [contacts, policy] = await Promise.all([deps.contacts(), deps.policy?.(origin)]);
-    const secrets = deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
+    const secrets = await deriveContactRootSecrets(contacts, r.mnemonic, r.walletId);
     return buildDiscoveryPeers(contacts, origin, secrets, policy);
   };
 

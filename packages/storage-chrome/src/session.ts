@@ -31,6 +31,12 @@ export type SessionStorageState = {
    * Removed with passwordKey.
    */
   identityKeys?: Record<string, string>;
+  /**
+   * MIKE shared secrets for contact discovery (pqContacts), hex, keyed by a
+   * hash of the relationship and their key: ~70 ms each in wasm, so the
+   * service worker does not redo them on every wake. Removed with passwordKey.
+   */
+  mikeShared?: Record<string, string>;
   /** the last penumbra DEX price pass (prices per quote, then per asset id), with when it ran */
   penumbraPrices?: { at: number; book: Record<'usd' | 'um', Record<string, number | null>> };
 };

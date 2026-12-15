@@ -138,6 +138,12 @@ export interface Contact {
   sealChecked?: number;
   /** the post-quantum box your pair room moved by (people/pair-pq): public, it rebuilds the room */
   pqBox?: string;
+  /**
+   * their MIKE key, hex, when the two cards that made your pair room both
+   * carried one: the room was keyed with X25519 and MIKE (people/pair-mike),
+   * and a rebuilt room needs it. Fixed for the room's life.
+   */
+  pairMike?: string;
   /** the site that introduced you (zafu_connect) and their key there: that site may list them */
   introduced?: { origin: string; handle: string; at: number; name?: string };
   /** additional sites and handles where you know this person */
@@ -179,12 +185,16 @@ export interface GivenCard {
   penumbra?: string;
   relay: string;
   caps: number;
+  /** it carried your MIKE key: with one on their latest card, discovery adds MIKE */
+  mike?: true;
+  /** it was signed by falconed too: every later card to them is as well */
+  falconed?: true;
 }
 
 /** the v2 fields a contact carries */
 export type ContactV2 = Pick<
   Contact,
-  'cardV2' | 'source' | 'sealChecked' | 'given' | 'addrGen' | 'introduced' | 'pqBox'
+  'cardV2' | 'source' | 'sealChecked' | 'given' | 'addrGen' | 'introduced' | 'pqBox' | 'pairMike'
 >;
 
 /** one wallet's relationship counters, as the backup carries them */
@@ -470,6 +480,8 @@ export const mergeContactRecords = (keep: Contact, drop: Contact): Contact => {
     source: keep.source ?? drop.source,
     sealChecked: keep.sealChecked ?? drop.sealChecked,
     pqBox: keep.pqBox ?? drop.pqBox,
+    // the room's MIKE key belongs with the pair key it was made with
+    pairMike: keep.pairKa ? keep.pairMike : drop.pairMike,
     given: keep.given ?? drop.given,
     addrGen: keep.addrGen ?? drop.addrGen,
     introduced,
@@ -521,6 +533,7 @@ const V2_KEYS = [
   'addrGen',
   'introduced',
   'pqBox',
+  'pairMike',
 ] as const;
 const v2Of = (d: ContactV2): ContactV2 =>
   Object.fromEntries(V2_KEYS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));

@@ -19,8 +19,9 @@ import { cardRoomId, createCards, readB64Card } from './cards';
 import { deliveryOps, onSeen } from './delivery';
 import { identityOf } from './keys';
 import { createPairPq } from './pair-pq';
+import { createSessions } from './session';
 import { pairId } from './protocol';
-import type { PeopleRoom, Thread } from './vault';
+import { withoutRatchet, type PeopleRoom, type Thread } from './vault';
 
 export const ALICE =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -71,9 +72,12 @@ export const person = (
   transport: () => RelayTransport,
   clock: { t: number },
   pq = true,
+  sessions = false,
 ) => {
   let rooms: PeopleRoom[] = [];
   let threads: Record<string, Thread> = {};
+  // this install's own secret: a second device of the same person has another
+  const install = crypto.getRandomValues(new Uint8Array(32));
   const cache = new Map<string, ReturnType<typeof deriveRelationshipKeys>>();
   const relKeys = async (_w: string, gen: number, j: number) => {
     const k = cache.get(`${gen}/${j}`) ?? deriveRelationshipKeys(phrase, gen, j);
@@ -98,6 +102,12 @@ export const person = (
       transport,
       status: () => undefined,
       now: () => clock.t,
+      lines: createSessions({
+        relKeys,
+        installSecret: async () => install,
+        on: async () => sessions,
+        now: () => clock.t,
+      }),
     },
     {
       ...cards.handlers,
@@ -115,6 +125,11 @@ export const person = (
     receipts: (roomId: string, on: boolean) =>
       deliveryOps['pair-receipts']({ roomId, on }, service),
     thread: (id: string) => threads[threadKey({ walletId, id })],
+    /** a second device of this person: its rooms from a backup (never the ratchets) */
+    restore: (from: PeopleRoom[]) => {
+      rooms = structuredClone(from).map(withoutRatchet);
+    },
+    rooms: () => rooms,
     room: (id: string) => rooms.find(r => r.id === id),
     lines: (id: string) =>
       threads[threadKey({ walletId, id })]?.items
@@ -124,11 +139,13 @@ export const person = (
 };
 
 /** A shows a card, B answers, A chooses and confirms: the pair room on both sides */
-export const paired = async (o: { a?: number; b?: number; bPq?: boolean } = {}) => {
+export const paired = async (
+  o: { a?: number; b?: number; bPq?: boolean; aSessions?: boolean; bSessions?: boolean } = {},
+) => {
   const { transport } = board();
   const clock = { t: Date.UTC(2026, 9, 16, 12) };
-  const alice = person('wa', ALICE, transport, clock);
-  const bob = person('wb', BOB, transport, clock, o.bPq ?? true);
+  const alice = person('wa', ALICE, transport, clock, true, o.aSessions);
+  const bob = person('wb', BOB, transport, clock, o.bPq ?? true, o.bSessions);
   const aCard = card(ALICE, 0, { caps: (o.a ?? PQ) | Cap.sealed });
   const aKey = readB64Card(aCard)!.key;
   const bAnswer = card(BOB, 3, { kind: 'answer', answers: answersOf(aKey), caps: o.b ?? PQ });
@@ -147,5 +164,5 @@ export const paired = async (o: { a?: number; b?: number; bPq?: boolean } = {}) 
       await alice.service.check();
     }
   };
-  return { alice, bob, aCard, bAnswer, aKey, bKey, clock, classical, turns };
+  return { alice, bob, aCard, bAnswer, aKey, bKey, clock, classical, turns, transport };
 };

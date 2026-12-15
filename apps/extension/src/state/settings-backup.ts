@@ -35,6 +35,19 @@ const recordOf =
   v =>
     isObj(v) && Object.values(v).every(x => each(x) !== undefined) ? v : undefined;
 const str: Parse = v => (typeof v === 'string' ? v : undefined);
+/** a site's identity choice (state/identity ZidSitePreference) */
+const sitePref: Parse = v =>
+  isObj(v) &&
+  oneOf('site', 'cross-site')(v['mode']) !== undefined &&
+  Number.isSafeInteger(v['rotation']) &&
+  (v['rotation'] as number) >= 0 &&
+  typeof v['identity'] === 'string' &&
+  (v['findFriends'] === undefined || typeof v['findFriends'] === 'boolean') &&
+  (v['visibility'] === undefined ||
+    oneOf('off', 'pinned', 'groups', 'friends')(v['visibility']) !== undefined) &&
+  (v['visibilityGroups'] === undefined || strs(v['visibilityGroups']) !== undefined)
+    ? v
+    : undefined;
 
 /**
  * settings that live as plain storage keys rather than in a slice, each with
@@ -77,6 +90,9 @@ const PREFS = {
   betaFeatures: bool,
   experiments: recordOf(bool),
   hyperliquidPath: v => (typeof v === 'string' && isBip32Path(v) ? v : undefined),
+  zidPqSites: strs,
+  // which key each site sees (rotation, cross-site): a restore without it signs in as someone new
+  zidPreferences: recordOf(sitePref),
 } satisfies Record<string, Parse>;
 
 type PrefKey = keyof typeof PREFS;

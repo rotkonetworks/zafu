@@ -45,9 +45,10 @@
 
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha256';
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { wordlists } from 'bip39';
 import type { ChannelGenesis, ChannelRecord } from '@zafu/zirc';
+import type { HeadClaim } from '@zafu/zirc/room';
 import { genesisId, inviteId, type Genesis, type Invite } from '@zafu/zirc/leaderless';
 import { CODE_RE, normalizeCode } from './protocol';
 
@@ -275,8 +276,19 @@ export type GroupWire =
   /** one piece of a FROST message (people/frost-room): `i` of `n`, all sharing `mid` */
   | { kind: 'kc'; mid: string; i: number; n: number; data: Uint8Array }
   /** in a pair room: "join my deal group", its code and name (people/deal) */
-  | { kind: 'dj'; code: string; group: string };
+  | { kind: 'dj'; code: string; group: string }
+  /** a member's falconed key, bound to its room key by a falconed signature (people/group-pq) */
+  | { kind: 'pqid'; key: string; falconed: string; bind: string }
+  /** chain heads a member holds, so members can compare them (people/group-heads) */
+  | { kind: 'hd'; claims: HeadClaim[] };
 
+/** claims per `hd` record: 68 bytes each fits a group record with a long signature */
+export const HD_MAX = 24;
+const u32 = (n: number) => {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n);
+  return b;
+};
 const SALT = /^[0-9a-f]{32}$/;
 const JID = /^[0-9a-f]{16}$/;
 /** a SPAKE2 message (33 bytes) and a tag (32), hex */
@@ -304,7 +316,13 @@ export const encodeWire = (r: GroupWire): string => {
                     ? [r.mid, String(r.i), String(r.n), r.data]
                     : r.kind === 'dj'
                       ? [r.code, r.group]
-                      : [JSON.stringify(r.names)];
+                      : r.kind === 'pqid'
+                        ? [r.key, hexToBytes(r.falconed), hexToBytes(r.bind)]
+                        : r.kind === 'hd'
+                          ? r.claims.map(c =>
+                              concatBytes(hexToBytes(c.author), u32(c.seq), hexToBytes(c.hash)),
+                            )
+                          : [JSON.stringify(r.names)];
   return `zg1:${r.kind}:${b64url(lpAll(fields))}`;
 };
 
@@ -358,6 +376,21 @@ export const decodeWire = (body: string): GroupWire | undefined => {
           : undefined;
       case 'log':
         return { kind: 'log', entry: JSON.parse(t(0)) as ChannelGenesis | ChannelRecord };
+      case 'pqid':
+        return HEX64.test(t(0)) && f[1]?.length === 929 && f[2]?.length === 730
+          ? { kind: 'pqid', key: t(0), falconed: bytesToHex(f[1]), bind: bytesToHex(f[2]) }
+          : undefined;
+      case 'hd':
+        return f.length > 0 && f.length <= HD_MAX && f.every(x => x.length === 68)
+          ? {
+              kind: 'hd',
+              claims: f.map(x => ({
+                author: bytesToHex(x.subarray(0, 32)),
+                seq: new DataView(x.buffer, x.byteOffset + 32, 4).getUint32(0),
+                hash: bytesToHex(x.subarray(36)),
+              })),
+            }
+          : undefined;
       case 'kc': {
         const [i, n] = [Number(t(1)), Number(t(2))];
         return /^[0-9a-f]{16}$/.test(t(0)) &&

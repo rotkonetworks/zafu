@@ -22,7 +22,11 @@ import {
   DEFAULT_CHANNEL,
   roomShard,
   roomShardFromSecret,
+  followHeads,
+  headClaims,
+  splitsIn,
   type RoomConfig,
+  type RoomMessage,
   type RoomIdentity,
 } from './room';
 
@@ -1503,5 +1507,221 @@ describe('room: a read is bounded by the room, not by discovery', () => {
     ).rejects.toThrow(/exceeds/);
     // read up to the cap, one chunk past it at most, then stopped
     expect(pulled).toBeLessThanOrEqual(limits.maxBodyBytes + 2 * chunk.byteLength);
+  });
+});
+
+describe('room - long signatures (0x05)', () => {
+  // a stand-in post-quantum half: 730 bytes the data fixes, so a reader can check it
+  const pqPart = async (data: Uint8Array): Promise<Uint8Array> => {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(data)));
+    return Uint8Array.from({ length: 730 }, (_, i) => h[i % 32]! ^ (i & 0xff));
+  };
+  const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  const longIdentity = (id: ZidIdentity, name: string, pinned: Set<string>): RoomIdentity => ({
+    pubkey: id.pubkey,
+    name,
+    sign: id.sign,
+    signLong: async data => (await id.sign(data)) + hex(await pqPart(data)),
+    verify: async (data, sig, pubkey) => {
+      if (sig.length === 128) {
+        return id.verify(data, sig, pubkey);
+      }
+      return (
+        sig.length === (64 + 730) * 2 &&
+        (await id.verify(data, sig.slice(0, 128), pubkey)) &&
+        sig.slice(128) === hex(await pqPart(data))
+      );
+    },
+    requiresLong: author => pinned.has(author),
+  });
+
+  it('a long-signing member writes 0x05 records that verify, in a group-sized room', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const b = guest(2);
+    const pins = new Set([a.pubkey, b.pubkey]);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    const alice = openRoom(longIdentity(a, 'alice', pins), opts);
+    const bob = openRoom(longIdentity(b, 'bob', pins), opts);
+    // a card-sized body still fits beside a 794-byte signature
+    const card = 'zp2:card:' + 'A'.repeat(2700);
+    await alice.send(card);
+    const got = await bob.sync();
+    expect(got.dropped).toEqual([]);
+    expect(got.messages.map(m => m.body)).toEqual([card]);
+    expect(maxBodyBytes('alice', '', 0x05, GROUP_ROOM_PLAINTEXT_BYTES)).toBeGreaterThan(2700);
+  });
+
+  it('a pinned author speaking with a short signature is refused; an unpinned one is heard', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    // alice writes 0x04 (no signLong): a downgrade, or a forger with only her classical key
+    await openRoom(asIdentity(a, 'alice'), opts).send('hello');
+    const strict = await openRoom(longIdentity(guest(2), 'bob', new Set([a.pubkey])), opts).sync();
+    expect(strict.messages).toEqual([]);
+    expect(strict.dropped.map(d => d.reason).join(' ')).toContain(
+      'short signature from a post-quantum author',
+    );
+    const lax = await openRoom(longIdentity(guest(3), 'carol', new Set()), opts).sync();
+    expect(lax.messages.map(m => m.body)).toEqual(['hello']);
+  });
+
+  it('a tampered post-quantum half is refused', async () => {
+    const { transport } = fakeRelay();
+    const secret = createRoomSecret();
+    const a = guest(1);
+    const opts = {
+      relay: transport,
+      roomSecret: secret,
+      plaintextBytes: GROUP_ROOM_PLAINTEXT_BYTES,
+    };
+    const liar: RoomIdentity = {
+      ...longIdentity(a, 'alice', new Set()),
+      signLong: async data => (await a.sign(data)) + '00'.repeat(730),
+    };
+    await openRoom(liar, opts).send('forged');
+    const got = await openRoom(longIdentity(guest(2), 'bob', new Set()), opts).sync();
+    expect(got.messages).toEqual([]);
+    expect(got.dropped.map(d => d.reason).join(' ')).toContain('bad signature');
+  });
+});
+
+describe('room - heads remembered across reads (forks)', () => {
+  const setup = () => {
+    const { transport, omit } = fakeRelay();
+    const roomSecret = createRoomSecret();
+    const room = (seed: number, heads?: RoomConfig['heads']) =>
+      openRoom(asIdentity(guest(seed)), {
+        relay: transport,
+        roomSecret,
+        ...(heads ? { heads } : {}),
+      });
+    return { room, omit };
+  };
+
+  it('a record rewritten after it was read is reported, and still returned', async () => {
+    const { room } = setup();
+    await room(1).send('one', { seq: 1 });
+    const bob = room(2);
+    expect((await bob.sync(1)).forks).toEqual([]);
+    // the same author's other device (or the relay) writes seq 1 again
+    await room(1).send('one, said again', { seq: 1 });
+    // a fresh reader carrying the persisted heads still notices
+    const later = await room(2, bob.authorHeads()).sync(1);
+    expect(later.forks).toHaveLength(1);
+    expect(later.forks[0]).toMatchObject({ author: guest(1).pubkey, seq: 1 });
+    expect(later.messages.map(m => m.body)).toContain('one, said again');
+    // reported once: the head follows the room
+    const bobAgain = room(2, bob.authorHeads());
+    await bobAgain.sync(1);
+    expect((await room(2, bobAgain.authorHeads()).sync(1)).forks).toEqual([]);
+  });
+
+  it('the next record not linking to the head that was seen is a fork', async () => {
+    const { room } = setup();
+    const alice = room(1);
+    await alice.send('one', { seq: 1 });
+    const bob = room(2);
+    await bob.sync(1);
+    await alice.send('two', { seq: 2, prev: 'ff'.repeat(32) });
+    const { forks } = await bob.sync(1);
+    expect(forks).toEqual([
+      expect.objectContaining({ author: guest(1).pubkey, seq: 1, now: 'ff'.repeat(32) }),
+    ]);
+  });
+
+  it('honest continuation, a re-read and a gap are not forks', async () => {
+    const { room, omit } = setup();
+    const alice = room(1);
+    await alice.send('one');
+    const bob = room(2);
+    await bob.sync(1);
+    await alice.send('two');
+    expect((await bob.sync(1)).forks).toEqual([]);
+    expect((await bob.sync(1)).forks).toEqual([]);
+    await alice.send('three');
+    await alice.send('four');
+    omit(SCOPE, alice.currentEpoch(), 2); // the relay drops 'three': a gap, not a rewrite
+    const res = await bob.sync(1);
+    expect(res.forks).toEqual([]);
+    expect(bob.authorHeads()[guest(1).pubkey]?.seq).toBe(4);
+  });
+
+  it("the reader's own chain is left to adoptChainHead", async () => {
+    const { room } = setup();
+    const alice = room(1);
+    await alice.send('one');
+    await alice.sync(1);
+    expect(alice.authorHeads()).toEqual({});
+  });
+
+  const rec = (seq: number, hash: string, prev = ''): RoomMessage =>
+    ({
+      author: 'a',
+      seq,
+      hash,
+      prev,
+      name: '',
+      ts: 0,
+      body: '',
+      epoch: 0,
+      kind: 'msg',
+    }) as RoomMessage;
+
+  it('a relay that replaced the record (the minirelay way) is reported once', () => {
+    const first = followHeads({ a: { seq: 1, hash: 'A' } }, [rec(1, 'B')], 'me');
+    expect(first.forks).toEqual([{ author: 'a', seq: 1, seen: 'A', now: 'B' }]);
+    expect(followHeads(first.heads, [rec(1, 'B')], 'me').forks).toEqual([]);
+    // the next record continuing either version is not reported again
+    expect(followHeads(first.heads, [rec(2, 'C', 'A')], 'me').forks).toEqual([]);
+  });
+
+  it('two records at one seq in a first read are a fork, reported once', () => {
+    const first = followHeads({}, [rec(1, 'A'), rec(1, 'B')], 'me');
+    expect(first.forks).toHaveLength(1);
+    expect(followHeads(first.heads, [rec(1, 'A'), rec(1, 'B')], 'me').forks).toEqual([]);
+  });
+
+  it('honest advancing seqs keep no other hashes', () => {
+    let heads = followHeads({}, [rec(1, 'A')], 'me').heads;
+    heads = followHeads(heads, [rec(2, 'B', 'A')], 'me').heads;
+    heads = followHeads(heads, [rec(3, 'C', 'B')], 'me').heads;
+    expect(heads['a']).toEqual({ seq: 3, hash: 'C' });
+  });
+});
+
+describe('room - members comparing heads (splits)', () => {
+  const mine = { x: { seq: 5, hash: 'X', also: ['Y'] }, z: { seq: 2, hash: 'Z' } };
+  it('a hash at a seen seq this reader never saw is a split', () => {
+    expect(splitsIn(mine, [{ author: 'z', seq: 2, hash: 'W' }], 'c')).toEqual([
+      { author: 'z', seq: 2, hash: 'W' },
+    ]);
+  });
+  it("a race seen by both, another seq, or anyone's own chain is not", () => {
+    const claims = [
+      { author: 'x', seq: 5, hash: 'Y' },
+      { author: 'x', seq: 5, hash: 'X' },
+      { author: 'z', seq: 3, hash: 'Q' },
+      { author: 'c', seq: 1, hash: 'Q' },
+    ];
+    expect(splitsIn({ ...mine, c: { seq: 1, hash: 'C' } }, claims, 'c')).toEqual([]);
+  });
+  it('heads are claimed with every hash held at the head', () => {
+    expect(headClaims(mine)).toEqual([
+      { author: 'x', seq: 5, hash: 'X' },
+      { author: 'x', seq: 5, hash: 'Y' },
+      { author: 'z', seq: 2, hash: 'Z' },
+    ]);
   });
 });

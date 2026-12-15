@@ -21,6 +21,7 @@ import { cn } from '@repo/ui/lib/utils';
 import { useStore } from '../../../state';
 import { allContactsSelector, normalizeSite } from '../../../state/contacts';
 import { QrCode } from '../../../components/qr-code';
+import { cardRefOf, fromB64url } from '@repo/wallet/networks/zcash/card-v2';
 import { ScreenHeader } from '../../../components/screen-header';
 import {
   peopleAsk,
@@ -544,6 +545,8 @@ export function AddPersonPage() {
   // nothing to share until zafu keeps and watches the card's room
   const bytes = roomId ? (card?.bytes ?? fresh?.b64) : undefined;
   const link = bytes ? cardUrl(bytes) : undefined;
+  // the QR carries a short reference (the card waits in its room); links carry the whole card
+  const qrLink = bytes ? cardUrl(cardRefOf(fromB64url(bytes)) ?? bytes) : undefined;
   const mark = (id: string, what: 'copied' | 'shared') =>
     void peopleCall('card-mark', { roomId: id, what }).catch(() => undefined);
   /** the card's link in one form, made and marked copied on the way */
@@ -613,8 +616,8 @@ export function AddPersonPage() {
               waiting && (
                 <>
                   <div className='flex size-[190px] items-center justify-center self-center border border-border-hard bg-[#f6f2e8] p-2.5'>
-                    {link ? (
-                      <QrCode value={link} size={168} label='your card' ecLevel='L' />
+                    {qrLink ? (
+                      <QrCode value={qrLink} size={168} label='your card' ecLevel='L' />
                     ) : (
                       <Button
                         variant='secondary'

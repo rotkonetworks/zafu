@@ -98,6 +98,8 @@ export const zid = {
       relayTransport: opts.relayTransport,
       relayEndpoint: opts.relayEndpoint,
       relayToken: opts.relayToken,
+      mike: opts.mike,
+      falconed: opts.falconed,
     });
   },
 
@@ -152,7 +154,12 @@ async function connectWallet(
     // identical to the guest's - only the backend (wallet vs local) differs.
     sealFor: async (recipient: string | AdvertisedKeys, bytes: Uint8Array) => {
       const r: ZidRecipient = typeof recipient === 'string' ? { pubkey: recipient } : recipient;
-      const out = await encryptFor(zafu, r, bytes);
+      const out = await encryptFor(
+        zafu,
+        r,
+        bytes,
+        opts.falconed ? { falconed: opts.falconed } : {},
+      );
       return {
         ciphertext: base64ToBytes(out.ciphertext),
         ephemeral_pubkey:
@@ -216,6 +223,7 @@ async function connectWallet(
     mode: 'zafu',
     walletPubkey: delegation.walletPubkey,
     delegation: delegation.signature,
+    ...(delegation.pq ? { delegationPq: delegation.pq } : {}),
     disconnect: () => {
       /* clear session */
     },

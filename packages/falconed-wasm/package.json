@@ -1,0 +1,14 @@
+{
+  "name": "@repo/falconed-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "falconed (ed25519 + Falcon-512 hybrid) signature bindings for zafu's ZID",
+  "type": "module",
+  "main": "falconed_wasm.js",
+  "exports": {
+    ".": "./falconed_wasm.js"
+  },
+  "types": "falconed_wasm.d.ts",
+  "sideEffects": false
+}

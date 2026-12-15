@@ -128,10 +128,10 @@ describe('a pair room moves to post-quantum', () => {
     const bc = readB64Card(bAnswer)!;
     const aKeys = await alice.relKeys('w', 0, 0);
     const bKeys = await bob.relKeys('w', 0, 3);
-    expect(pairRoomOf(contact('b', bc.key, bc.pairKa, 0, bAnswer), aKeys, '', 0).secret).toBe(
-      a.secret,
-    );
-    expect(pairRoomOf(contact('a', ac.key, ac.pairKa, 3, aCard), bKeys, '', 0).secret).toBe(
+    expect(
+      (await pairRoomOf(contact('b', bc.key, bc.pairKa, 0, bAnswer), aKeys, '', 0)).secret,
+    ).toBe(a.secret);
+    expect((await pairRoomOf(contact('a', ac.key, ac.pairKa, 3, aCard), bKeys, '', 0)).secret).toBe(
       b.secret,
     );
     // without the box: the first secret, which is not the room any more

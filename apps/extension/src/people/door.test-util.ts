@@ -16,6 +16,7 @@ import { foldFrost } from './frost-room';
 import { createLeaderless } from './lx';
 import { splitCode } from './door';
 import { identityOf } from './keys';
+import { roomPqOf } from './room-pq';
 import { chain, createPeopleService, threadKey, type RecordHandler } from './service';
 import type { PeopleRoom, Thread } from './vault';
 
@@ -93,7 +94,7 @@ export const peopleWallet = (
       readThreads: async () => structuredClone(threads),
       writeThreads: async t => ((threads = structuredClone(t)), true),
       walletId: async () => walletId,
-      identity: async room => identityOf(keyOf(room)),
+      identity: async room => identityOf(keyOf(room), roomPqOf(room, keyOf(room))),
       gate: async () => 'on',
       transport,
       status: () => undefined,

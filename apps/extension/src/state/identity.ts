@@ -414,6 +414,21 @@ export const deriveZidKaForSite = (
     return { seed, publicKey: bytesToHex(x25519.getPublicKey(seed)) };
   });
 
+/**
+ * A site's MIKE seed (pqContacts): from the site KA seed under its own label,
+ * so the X25519 and MIKE keys an app is given are independent.
+ */
+export const deriveZidMikeSeedForSite = (
+  mnemonic: string,
+  identity: string,
+  origin: string,
+): Uint8Array => {
+  const ka = deriveZidKaForSite(mnemonic, identity, origin);
+  const seed = hkdfLabel(ka.seed, 'zafu-site-mike-v1');
+  ka.seed.fill(0);
+  return seed;
+};
+
 /** the post-quantum sealed-box suite advertised alongside a site's ZID pubkey. */
 export const ZID_PQ_SUITE = 'xwing-v1';
 
@@ -816,6 +831,23 @@ export const zidKeypairFor = (
   withIdentity(mnemonic, siteIdentityName(pref, zidIndex), id =>
     keypairFromSeed(siteSeed(id, origin, pref)),
   );
+
+/**
+ * The site's falconed seed: from the seed of the ed25519 key `zafu_sign`
+ * signs with, under its own label, so the two keys stay independent. The
+ * caller zeroizes it.
+ */
+export const siteFalconedSeed = (
+  mnemonic: string,
+  origin: string,
+  pref?: ZidSitePreference,
+  zidIndex = 0,
+): { seed: Uint8Array; sitePublicKey: Uint8Array } => {
+  const kp = zidKeypairFor(mnemonic, origin, pref, zidIndex);
+  const seed = hkdfLabel(kp.privateKey, 'zafu-site-falconed-v1');
+  kp.privateKey.fill(0);
+  return { seed, sitePublicKey: kp.publicKey };
+};
 
 /**
  * resolve which zid to use for a given origin based on preference.
@@ -1260,6 +1292,8 @@ export interface XidKeys {
   /** X-Wing public key, hex: what a peer seals to */
   xwingPublicKey: string;
   xwingSeed: Uint8Array;
+  /** falconed seed: the post-quantum key that signs beside `seed` (pqContacts) */
+  falconedSeed: Uint8Array;
 }
 
 /** `HKDF-SHA256(ikm = material, no salt, info = label)`, 32 bytes */
@@ -1270,6 +1304,7 @@ const xidKeysFrom = (material: Uint8Array): XidKeys => {
   const seed = hkdfLabel(material, 'inception');
   const pubkey = bytesToHex(ed25519.getPublicKey(seed));
   const xwingSeed = hkdfLabel(material, 'xwing');
+  const falconedSeed = hkdfLabel(material, 'falconed');
   material.fill(0);
   return {
     pubkey,
@@ -1277,6 +1312,7 @@ const xidKeysFrom = (material: Uint8Array): XidKeys => {
     seed,
     xwingPublicKey: bytesToHex(xwingPublicKeyFromSeed(xwingSeed)),
     xwingSeed,
+    falconedSeed,
   };
 };
 
@@ -1327,6 +1363,8 @@ export interface RelationshipKeys extends XidKeys {
   /** X25519 public key, hex: the card's key-agreement key */
   kaPublicKey: string;
   kaSeed: Uint8Array;
+  /** MIKE seed: the post-quantum half of discovery, when both cards carry a MIKE key */
+  mikeSeed: Uint8Array;
 }
 
 /**
@@ -1336,6 +1374,8 @@ export interface RelationshipKeys extends XidKeys {
  *   inception   = ed25519 seed HKDF(rel, "inception")  -> XID[gen, j]
  *   ka          = x25519 seed  HKDF(rel, "contact-ka")
  *   xwing       = X-Wing seed  HKDF(rel, "xwing")
+ *   mike        = MIKE seed    HKDF(rel, "contact-mike")
+ *   falconed    = falconed seed HKDF(rel, "falconed")
  *
  * `j` is a per-(wallet, gen) counter that only grows, so a relationship is
  * regenerable from the seed and an index, and two people never hold keys
@@ -1362,29 +1402,55 @@ export const deriveRelationshipKeys = (
       ]),
     );
     const kaSeed = hkdfLabel(rel, 'contact-ka');
+    const mikeSeed = hkdfLabel(rel, 'contact-mike');
     const kaPublicKey = bytesToHex(x25519.getPublicKey(kaSeed));
-    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey };
+    return { ...xidKeysFrom(rel), kaSeed, kaPublicKey, mikeSeed };
   });
 };
 
-/** X25519 of the two relationship KA keys, then HKDF bound to both XIDs */
+/**
+ * The MIKE half of a relationship secret: the MIKE shared secret and both
+ * MIKE keys, which the info binds in the same order as the XIDs.
+ */
+export interface MikeHalf {
+  shared: Uint8Array;
+  mine: string;
+  theirs: string;
+}
+
+/**
+ * X25519 of the two relationship KA keys, then HKDF bound to both XIDs. With
+ * a MIKE half the input is X25519 || MIKE under a salt of its own, so the
+ * secret holds while either of the two does, and never equals the X25519 one.
+ */
 const relationshipSecret = (
   salt: string,
   kaSeed: Uint8Array,
   peerKa: string,
   myXid: string,
   peerXid: string,
+  mike?: MikeHalf,
 ): Uint8Array => {
   const root = x25519.getSharedSecret(kaSeed, hexToBytes(peerKa));
-  const [lo, hi] = myXid < peerXid ? [myXid, peerXid] : [peerXid, myXid];
-  const out = hkdf(
-    sha256,
-    root,
-    enc.encode(salt),
-    new Uint8Array([...hexToBytes(lo), ...hexToBytes(hi)]),
-    32,
-  );
+  const mineFirst = myXid < peerXid;
+  const [lo, hi] = mineFirst ? [myXid, peerXid] : [peerXid, myXid];
+  const ids = [...hexToBytes(lo), ...hexToBytes(hi)];
+  const ikm = mike ? new Uint8Array([...root, ...mike.shared]) : root;
+  const out = mike
+    ? hkdf(
+        sha256,
+        ikm,
+        enc.encode(salt + '+mike-r1'),
+        new Uint8Array([
+          ...ids,
+          ...hexToBytes(mineFirst ? mike.mine : mike.theirs),
+          ...hexToBytes(mineFirst ? mike.theirs : mike.mine),
+        ]),
+        32,
+      )
+    : hkdf(sha256, root, enc.encode(salt), new Uint8Array(ids), 32);
   root.fill(0);
+  ikm.fill(0);
   return out;
 };
 
@@ -1402,7 +1468,8 @@ export const pairSecret = (
   peerKa: string,
   myXid: string,
   peerXid: string,
-): Uint8Array => relationshipSecret('zafu-pair-v1', kaSeed, peerKa, myXid, peerXid);
+  mike?: MikeHalf,
+): Uint8Array => relationshipSecret('zafu-pair-v1', kaSeed, peerKa, myXid, peerXid, mike);
 
 /**
  * The root secret private contact discovery runs on for one relationship:
@@ -1411,6 +1478,13 @@ export const pairSecret = (
  *
  *   discoveryRoot = HKDF(X25519(ka_mine, ka_theirs), salt "zafu-discovery-v1",
  *                        info min(XID) || max(XID))
+ *
+ * When both latest cards carry a MIKE key (card-v2 `pairMikeOf`), the root adds the
+ * post-quantum MIKE secret, so a recording of discovery stays closed to a
+ * quantum computer:
+ *
+ *   HKDF(X25519 || MIKE(mike_mine, mike_theirs), salt "zafu-discovery-v1+mike-r1",
+ *        info min(XID) || max(XID) || their MIKE keys in the same order)
  *
  * Each person holds a different KA key from you (xid-rel-v1), so nothing a
  * card carries links one person's card to another's, and a site that has
@@ -1421,12 +1495,14 @@ export const discoverySecret = (
   peerKa: string,
   myXid: string,
   peerXid: string,
-): Uint8Array => relationshipSecret('zafu-discovery-v1', kaSeed, peerKa, myXid, peerXid);
+  mike?: MikeHalf,
+): Uint8Array => relationshipSecret('zafu-discovery-v1', kaSeed, peerKa, myXid, peerXid, mike);
 
 /**
  * The secret two people an app introduced meet under: X25519 of the two site
  * KA keys, HKDF bound to the site and to both site ZIDs. Only the two wallets
- * compute it; the app that introduced them has the public keys only.
+ * compute it; the app that introduced them has the public keys only. With
+ * both people's site MIKE keys it adds MIKE, as discovery does.
  */
 export const connectSecret = (
   kaSeed: Uint8Array,
@@ -1434,7 +1510,9 @@ export const connectSecret = (
   myZid: string,
   peerZid: string,
   origin: string,
-): Uint8Array => relationshipSecret('zafu-connect-v1\0' + origin, kaSeed, peerKa, myZid, peerZid);
+  mike?: MikeHalf,
+): Uint8Array =>
+  relationshipSecret('zafu-connect-v1\0' + origin, kaSeed, peerKa, myZid, peerZid, mike);
 
 /** chrome.storage.local, per wallet: the next unused `j` per generation */
 export const XID_REL_NEXT_KEY = 'xidRelNext';
@@ -1514,6 +1592,8 @@ export async function findRelationship(
       const hit = k.pubkey === inceptionPub;
       k.seed.fill(0);
       k.kaSeed.fill(0);
+      k.mikeSeed.fill(0);
+      k.falconedSeed.fill(0);
       k.xwingSeed.fill(0);
       if (hit) {
         return { gen: Number(g), j };

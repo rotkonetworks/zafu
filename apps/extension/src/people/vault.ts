@@ -9,10 +9,12 @@
  * and `(gen, genesis id)` (or `(gen, j)` for a pair room) each time.
  */
 
+import type { RatchetState } from '@zafu/pq';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { sessionExtStorage } from '@repo/storage-chrome/session';
 import type { LocalStorageState } from '@repo/storage-chrome/local';
 import type { ChannelGenesis, ChannelRecord } from '@zafu/zirc';
+import type { AuthorHead } from '@zafu/zirc/room';
 import type { MemoDoorRead } from './memo-door';
 import type { Deal, FrostRoom } from './frost-room';
 import type { DoorWire } from './door';
@@ -96,6 +98,8 @@ export interface PeopleRoom {
   /** your name in this room (`/nick`), a user setting, so it is backed up */
   nick?: string;
   head?: { seq: number; hash: string };
+  /** everyone else's chain heads as this device read them (zirc followHeads) */
+  heads?: Record<string, AuthorHead>;
   /** the next window to read (`Room.syncSince`); the current one is read again */
   since?: number;
   /** false while you only asked to join */
@@ -131,6 +135,28 @@ export interface PeopleRoom {
     names?: Record<string, string>;
     /** a deal group's terms, founder side: what its shared wallet is for */
     deal?: Deal;
+    /**
+     * members' falconed keys, the first each announced (people/group-pq): from
+     * then on their records must be falconed-signed
+     */
+    pq?: Record<string, string>;
+    /** when (author seconds) each pinned key was said: their short signatures count only before */
+    pqAt?: Record<string, number>;
+    /** when (this device, ms) each pin was learned: grandfathering near the pin needs to have seen it first */
+    pqSeen?: Record<string, number>;
+    /** the room (by id) this device last said its own falconed key in, and when (ms) */
+    pqSaid?: { room: string; at: number };
+    /** when we last said the heads we hold, and which (group-heads) */
+    hdSaid?: { room: string; at: number; digest: string };
+    /**
+     * Members whose chain another member holds a different record for at a
+     * seq we saw: they signed two versions and the relay showed each of us
+     * one (or the one who said so is lying). The first per member stays,
+     * and it is said under their name in the group.
+     */
+    split?: Record<string, { seq: number; by: string; at: number }>;
+    /** members seen with two different falconed keys: pinned to neither */
+    pqConflict?: string[];
   };
   /**
    * a card's room (people/cards): where the answer to a card you showed lands,
@@ -178,10 +204,24 @@ export interface PeopleRoom {
     deal?: { code: string; group: string; at: number };
     /** the move to a post-quantum secret (people/pair-pq): the box, when a key or box last went, they moved too, the window it moved in */
     pq?: { box?: string; at?: number; ok?: boolean; from?: number };
+    /** their MIKE key, when the room was first keyed with X25519 and MIKE (people/pair-mike) */
+    mike?: string;
     /** read receipts in this chat, off by default (people/delivery) */
     receipts?: boolean;
     /** what they said they read: everything up to `upTo`, said at `at` (seconds) */
     seen?: { upTo: number; at: number };
+    /** the session ratchets with each other device (people/session): this device only, never backed up */
+    ratchets?: Record<string, RatchetState>;
+    /** the devices said in this room, theirs and yours, by id: key and when last said (seconds) */
+    devices?: Record<string, { key: string; at: number; mine: boolean }>;
+    /** seconds: when this device last said its key here */
+    devAt?: number;
+    /** seconds, by device: when a new session was last offered to it */
+    hellos?: Record<string, number>;
+    /** this room seals its lines, for good: a plain line of theirs is not shown */
+    ratcheted?: boolean;
+    /** seconds: when it began to, so their plain lines from before still show */
+    ratchetedAt?: number;
   };
 }
 
@@ -265,6 +305,8 @@ export interface ThreadItem {
   body: string;
   /** author clock, seconds */
   ts: number;
+  /** the author's record number in this room: orders their lines within a second */
+  seq?: number;
   epoch: number;
   /** 'note': a line zafu writes about the relationship (people/cards `Note`) */
   kind: 'msg' | 'action' | 'note';
@@ -278,6 +320,8 @@ export interface ThreadItem {
   next?: number;
   /** ms a line of yours last went to the relay, when it went again (people/delivery) */
   posted?: number;
+  /** a line of yours sealed for each device (people/session): the same bytes on every try */
+  wires?: string[];
 }
 
 export interface Thread {
@@ -345,8 +389,11 @@ export const writeInvites = (all: StoredInvite[]) =>
 
 export const PEOPLE_STORAGE_KEYS = [ROOMS_KEY, THREADS_KEY] as const;
 
+const cmp = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
+
+/** by time; lines of one author in the same second in the order they wrote them */
 const order = (a: ThreadItem, b: ThreadItem) =>
-  a.ts - b.ts || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0);
+  a.ts - b.ts || cmp(a.author, b.author) || (a.seq ?? 0) - (b.seq ?? 0) || cmp(a.hash, b.hash);
 
 /** fold arrived records into a thread: dedupe by hash, oldest first, capped */
 export const mergeItems = (thread: Thread | undefined, items: ThreadItem[]): Thread => {
@@ -408,6 +455,25 @@ export const unreadOf = (t?: Thread): number =>
 
 // -- backup ----------------------------------------------------------------
 
+/**
+ * A room as a backup keeps it: never the session state of this device (an
+ * old copy restored would use a key again), nor what this device said or
+ * learned of devices, so a restored install is a new device that says itself.
+ */
+export const withoutRatchet = (r: PeopleRoom): PeopleRoom =>
+  r.pair
+    ? {
+        ...r,
+        pair: {
+          ...r.pair,
+          ratchets: undefined,
+          devices: undefined,
+          devAt: undefined,
+          hellos: undefined,
+        },
+      }
+    : r;
+
 export interface PeopleBackup {
   rooms: PeopleRoom[];
   threads: Record<string, Thread>;
@@ -421,10 +487,11 @@ export const readPeopleBackup = async (): Promise<PeopleBackup | undefined> => {
   return {
     // a ceremony's round secrets stay on this device; its saved seat has its own backup.
     // A door lives an hour and holds a code: it is never backed up.
+    // A session's ratchet stays here too: an old copy restored would use a key again.
     rooms: rooms.flatMap(r =>
       r.kind === 'door'
         ? []
-        : [r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r],
+        : [withoutRatchet(r.frost?.mine ? { ...r, frost: { ...r.frost, mine: undefined } } : r)],
     ),
     threads: Object.fromEntries(
       Object.entries(threads ?? {}).map(([id, t]) => [

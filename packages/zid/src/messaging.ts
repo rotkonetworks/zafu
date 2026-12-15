@@ -10,6 +10,12 @@
  */
 
 import {
+  checkFalconedKeys,
+  localFalconedPins,
+  type FalconedPins,
+  type ZidFalconed,
+} from './pq-keys';
+import {
   ZAFU_PROTOCOL_VERSION,
   isZafuError,
   type ZafuMethod,
@@ -57,13 +63,25 @@ export interface ZidRecipient {
    * ed25519 signature (hex) by `pubkey` authenticating pq_pubkey. `encryptFor`
    * verifies it before using the PQ path and refuses a key that fails. When a
    * recipient is relayed from a peer, carry this (and `pq_epoch` + `origin`)
-   * alongside pq_pubkey.
+   * alongside pq_pubkey, and `ka`, `mike` and the three falconed fields
+   * whenever `falconed` is present: its signature covers them, so a relay that
+   * drops one makes the recipient refused.
    */
   pq_sig?: string;
   /** rotation epoch pq_pubkey was derived at; pass to `decryptFrom` to open. */
   pq_epoch?: number;
   /** the origin pq_pubkey was signed for; needed to verify pq_sig. */
   origin?: string;
+  /** the site's falconed key (post-quantum contacts on), hex: see `zafu_zid_pubkey` */
+  falconed?: string;
+  /** falconed signature vouching for the site's other keys */
+  falconed_sig?: string;
+  /** ed25519 signature by `pubkey` vouching for `falconed` */
+  falconed_bind?: string;
+  /** the site's X25519 key-agreement key, which `falconed_sig` vouches for */
+  ka?: string;
+  /** the site's MIKE key, which `falconed_sig` vouches for */
+  mike?: string;
 }
 
 /** unwrap a wallet response: throw a typed error, or return the success value. */
@@ -161,6 +179,12 @@ export interface ZidSignature {
   signature: string;
   /** the site-scoped ZID ed25519 public key that signed, hex. */
   publicKey: string;
+  /**
+   * the same sign-in, post-quantum, when the person has it on: the site's
+   * falconed key and its signature over this origin and challenge. Verify with
+   * `verifyPqSignIn`, pinning `falconedKey` at the first sign-in.
+   */
+  pq?: { falconedKey: string; falconedSignature: string };
 }
 
 /**
@@ -187,7 +211,11 @@ export async function sign(
   if (!resp.signature || !resp.publicKey) {
     throw new ZafuError('wallet_error', 'sign: wallet returned no signature');
   }
-  return { signature: resp.signature, publicKey: resp.publicKey };
+  return {
+    signature: resp.signature,
+    publicKey: resp.publicKey,
+    ...(resp.pq ? { pq: resp.pq } : {}),
+  };
 }
 
 /** As `sign`, but hex-encodes raw message bytes for you. */
@@ -211,6 +239,13 @@ export async function zidPubkey(zafu: ZafuHandle): Promise<ZidRecipient> {
     pq_sig: resp.pq_sig,
     pq_epoch: resp.pq_epoch,
     origin: resp.origin,
+    ...(resp.falconed
+      ? {
+          falconed: resp.falconed,
+          falconed_sig: resp.falconed_sig,
+          falconed_bind: resp.falconed_bind,
+        }
+      : {}),
   };
 }
 
@@ -230,7 +265,7 @@ export async function encryptFor(
   zafu: ZafuHandle,
   recipient: ZidRecipient,
   plaintext: Uint8Array,
-  opts?: { requirePq?: boolean },
+  opts?: { requirePq?: boolean; falconed?: ZidFalconed; pins?: FalconedPins },
 ): Promise<{
   ciphertext: string;
   ephemeral_pubkey: string;
@@ -245,6 +280,9 @@ export async function encryptFor(
   // was tampered with in the distribution channel - we REFUSE it and never fall
   // back to classical (a silent downgrade is exactly the attacker's goal). Only
   // a recipient that advertises NO pq_pubkey at all takes the classical path.
+  // their falconed key, when they have one: it vouches for the PQ key too,
+  // and once seen it must stay (pq-keys)
+  checkFalconedKeys(recipient, opts?.falconed, opts?.pins ?? localFalconedPins());
   let usePq = false;
   if (recipient.pq_pubkey) {
     const suite = recipient.pq_suite ?? 'xwing-v1';
