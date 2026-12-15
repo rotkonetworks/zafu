@@ -8,7 +8,7 @@ bumps for the workspace package.
 
 ## 29.12.0
 
-Settings in seven groups, transparent sends on lightwalletd servers, and post-quantum identity in beta.
+NU8 on mainnet, settings in seven groups, transparent sends on lightwalletd servers, and post-quantum identity in beta.
 
 ### Settings
 
@@ -17,6 +17,8 @@ Settings in seven groups, transparent sends on lightwalletd servers, and post-qu
 
 ### Zcash
 
+- Ready for NU8 on mainnet: zafu-wasm on zakura 7.0.0 final enforces NU8 from
+  block 3,685,000.
 - Transparent spends and shields work on standard lightwalletd servers: every
   backend now hands over transaction ids in the same byte order.
 - A new wallet starts syncing at the chain tip instead of up to 10,000 blocks back.
