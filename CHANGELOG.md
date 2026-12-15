@@ -6,6 +6,36 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.12.0
+
+Settings in seven groups, transparent sends on lightwalletd servers, and post-quantum identity in beta.
+
+### Settings
+
+- Settings are organised into seven groups, with a features screen holding only
+  switches that do something.
+
+### Zcash
+
+- Transparent spends and shields work on standard lightwalletd servers: every
+  backend now hands over transaction ids in the same byte order.
+- A new wallet starts syncing at the chain tip instead of up to 10,000 blocks back.
+- A testnet Zigner code becomes a wallet of its own and reaches the testnet node.
+
+### Post-quantum identity (beta, off by default)
+
+- Behind the post-quantum contacts experiment: MIKE key agreement for discovery,
+  pair rooms, app introductions and guests; falconed (ed25519 + Falcon-512)
+  signatures on cards, rooms and groups; a post-quantum sign-in and site keys for
+  apps; forward-secret 1:1 chats per device; and group members comparing what
+  they hold, with "two versions of a line seen" under a member who signed two.
+
+### Fixes
+
+- Passkeys open zafu only where it would show a screen.
+- A page reload under Penumbra no longer reports a swap-claim or sync error.
+- The encrypted backup carries each site's identity choice.
+
 ## 29.11.0
 
 A contact book with groups and favourites, gradual online visibility, and NU8 readiness.
