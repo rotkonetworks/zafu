@@ -177,6 +177,31 @@ commitment_bundle_json, next_delegation_state_json }` (no `shares`) and
   `voting-wasm` `local_chain_e2e` ran these bindings against a local svoted
   v1.6.1-rc.5 (37 proposals, votes on 37 and 17, tally finalized).
 
+## 2026-12-15 rebuild - zakura 7.0.0 final (NU8 mainnet 3,685,000 + testnet 4,726,000)
+
+- source repo: `rotkonetworks/zcli`, tag `v0.13.0`, branch `master`, rev
+  `985ba3f15f135dd8f5d0091162b58fb6566eafc7` (PR #45, moving `zakura-*` from
+  `=7.0.0-alpha.2` to final `=7.0.0`, `zakura-zcash-script` to `=0.0.4`,
+  `zakura-pczt` to `=0.2.0-rc.3`, and `frostito` to `common-7` `8252b3b`).
+- why: moves off alpha crates onto final Zakura Common 7.0.0 with locked
+  ZIP 248 constants and compiled NU8 activation heights (`3,685,000` mainnet,
+  `4,726,000` testnet).
+- toolchain: nightly `rustc 1.102.0-nightly (5f4effd57 2026-11-13)`,
+  wasm-bindgen CLI 0.2.129, wasm-opt (binaryen) 130.
+- size: post `-Oz` 8,124,047 bytes.
+- shared imported memory verified: `./zafu_wasm_bg.js.memory flags=0x03 min=51 max=32768`.
+- sha256(zafu_wasm_bg.wasm) =
+  7806625ca1a7a89de3d60b9664be75fa96598c925b70d6b5b3704071f0193e67
+- sha256(zafu_wasm.js) =
+  258df91aada557d2fceabf853adc9a935a52903348daca4b274377dbc168e28c (unchanged)
+- sha256(zafu_wasm.d.ts) =
+  e1f744b46e85f4b0fb43c2dfc6b5d78900c24f87ee20e5ea0c779909ed801c1e (unchanged)
+- sha256(zafu_wasm_bg.wasm.d.ts) =
+  f7f16b70ab2e5bea06b0c730beeb4a775eaaffa96d6b8cbe76ab6b3d865efc15 (unchanged)
+- rayon snippet hash unchanged (`wasm-bindgen-rayon-38edf6e439f6d70d`); patched
+  `workerHelpers.js` (`wbgRayonBase`) verified in both `packages/zcash-wasm/`
+  and `apps/extension/public/zafu-wasm/`.
+
 ## 2026-12-07 rebuild - NU8 (0x42e13092) Phase 1 support
 
 - source repo: zcli worktree `/steam/rotko/zcli-nu8`, branch `spike/nu8-crates`,

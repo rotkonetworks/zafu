@@ -29,6 +29,7 @@ const NU7 = 0x77190ad9;
 const NU8 = 0x42e13092;
 const NU63_ACTIVATION = 3_428_143;
 const NU7_ACTIVATION = 3_543_405;
+const NU8_ACTIVATION = 3_685_000;
 /** tx header: version | overwintered, version group id, consensus branch id (LE) */
 const V6 = '06000080';
 /** a mainnet tex address, paid as its P2PKH twin */
@@ -108,15 +109,17 @@ describe('mainnet consensus on the real wasm', () => {
     // from NU7's activation NU6.3 is the wrong branch, whatever a node says
     expect(() => ironwoodSend(NU7_ACTIVATION, NU63)).toThrow(/branch/i);
     expect(branchLe(ironwoodSend(NU7_ACTIVATION, NU7))).toBe('d90a1977');
-    // the blob trusts the node's NU7/NU8 report, and so does the worker guard
-    const txHex = ironwoodSend(10_000_000, NU7);
+    // NU7 binds through NU8_ACTIVATION - 1; from NU8_ACTIVATION on, NU7 is refused
+    const txHex = ironwoodSend(NU8_ACTIVATION - 1, NU7);
     expect(txHex.slice(0, 8)).toBe(V6);
     expect(branchLe(txHex)).toBe('d90a1977');
-    // NU8 is forward-only: refused at/before NU7 activation, bound past NU7
+    expect(() => ironwoodSend(NU8_ACTIVATION, NU7)).toThrow(/branch/i);
+    // NU8 is forward-only: refused at/before NU7 activation, bound past NU7 and from NU8 on
     expect(() => ironwoodSend(NU7_ACTIVATION, NU8)).toThrow(/branch/i);
-    const nu8Hex = ironwoodSend(NU7_ACTIVATION + 1, NU8);
+    const nu8Hex = ironwoodSend(NU8_ACTIVATION, NU8);
     expect(nu8Hex.slice(0, 8)).toBe(V6);
     expect(branchLe(nu8Hex)).toBe('9230e142');
+    expect(branchLe(ironwoodSend(10_000_000, NU8))).toBe('9230e142');
   }, 300_000);
 
   test('a mainnet transparent send binds NU6.3, NU7, or NU8 when the node reports it', async () => {
@@ -151,11 +154,13 @@ describe('mainnet consensus on the real wasm', () => {
         expect(txHex.slice(0, 8)).toBe('05000080');
         expect(branchLe(txHex)).toBe('5b16a537');
       }
-      // a send mined at NU7's activation or later binds NU7; NU6.3 there is refused
+      // a send mined at NU7's activation through NU8_ACTIVATION - 1 binds NU7; past NU8, NU7 is refused
       expect(branchLe((await send(NU7_ACTIVATION - 1, NU7)).txHex)).toBe('d90a1977');
-      expect(branchLe((await send(10_000_000, NU7)).txHex)).toBe('d90a1977');
+      expect(branchLe((await send(NU8_ACTIVATION - 2, NU7)).txHex)).toBe('d90a1977');
+      await expect(send(NU8_ACTIVATION - 1, NU7)).rejects.toThrow(/branch id/);
       await expect(send(10_000_000, NU63)).rejects.toThrow(/branch id/);
-      // NU8 transparent V5 send follows the node past NU7 and refuses before NU7
+      // NU8 transparent V5 send follows the node past NU7 and binds from NU8 on
+      expect(branchLe((await send(NU8_ACTIVATION - 1, NU8)).txHex)).toBe('9230e142');
       expect(branchLe((await send(10_000_000, NU8)).txHex)).toBe('9230e142');
       await expect(send(NU7_ACTIVATION - 1, NU8)).rejects.toThrow(/branch id/);
       await expect(send(NU63_ACTIVATION - 2, NU63)).rejects.toThrow(/branch id/);
