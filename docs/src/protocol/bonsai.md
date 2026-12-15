@@ -1,16 +1,16 @@
 # Bonsai transparent addresses
 
-ZPQ-B2SB-160 (`zpq-blake2-160` on GitHub main, 0.4.0-rc.2) is research code. It has no security proof and no outside review. Do not protect anything of value with it. Main derives different signing secrets from the same inputs. A verifier that still checks crates.io 0.4.0-rc.1 will reject those signatures.
+ZPQ-B2SB-160 (`zpq-blake2-160` 0.4.0) is research code. It has no security proof and no outside review. Do not protect anything of value with it. `0.4.0` derives different signing secrets from the same inputs than `0.4.0-rc.1`; a verifier that still checks `0.4.0-rc.1` will reject those signatures.
 
 Bonsai is the transparent scheme for an NU8 testnet spend. This page is the hot-wallet half of that payment: the unified address, the receive check, the signature counter, and the airgap that carries the signature. The cold signer produces the 40-byte public key and the signature. This package does not implement the signature scheme.
 
 ## Address
 
-Provisional ZIP 316 typecode `0x04` carries a format-0 receiver. The data is 33 bytes: scheme `0x01`, then SHA-256 of the 42-byte single-key body (`0x28 || public key || 0xba`). The hash has no personalization. `encodeBonsaiUnifiedAddress` uses the existing ZIP 316 container, with human-readable part `tu`, `tutest`, or `turegtest`. ZIP 316 defines no regtest part; `turegtest` is that prefix for regtest. A `zu` string is not a Bonsai address.
+Provisional ZIP 316 typecode `0x04` carries a format-0 receiver. The data is 33 bytes: scheme `0x01`, then BLAKE2b-256 (`ZcashIP273Script`) of the 42-byte single-key body (`0x28 || public key || 0xba`). `encodeBonsaiUnifiedAddress` uses the existing ZIP 316 container, with human-readable part `tu`, `tutest`, or `turegtest`. ZIP 316 defines no regtest part; `turegtest` is that prefix for regtest. A `zu` string is not a Bonsai address.
 
 `bonsaiReceiverOf` returns those 33 bytes, including a scheme this wallet does not spend. It rejects a second PQ receiver, a P2PKH, P2SH, or Sapling receiver, and an unknown MUST-understand metadata item. Expiry items `0xE0` (4 bytes) and `0xE1` (8 bytes) stay. `bonsaiOutputPays` is true only for format 0 and this key's scheme and commitment.
 
-The worked-example commitment is `28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e`.
+The worked-example commitment is `40ea1dc25507b3479d9b268a47f3fd5b69abab599f6291780fb799d9ea5f1303`.
 
 ## Airgap
 

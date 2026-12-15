@@ -9,7 +9,7 @@ import {
 
 const ZIP_BODY =
   '28c7dafd90b356690c2fc2e5f89bbe5174172acde077a719deace0852d8a65eec1bbb72d4c40759d07ba';
-const ZIP_COMMITMENT = '28e3c0184c4c19c99ba71f135629cc9be25f4ecd0dc8429265e1c6e6cb70012e';
+const ZIP_COMMITMENT = '40ea1dc25507b3479d9b268a47f3fd5b69abab599f6291780fb799d9ea5f1303';
 
 function hexToBytes(text: string): Uint8Array {
   const out = new Uint8Array(text.length / 2);

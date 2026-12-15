@@ -12,7 +12,6 @@
  */
 
 import { blake2b } from '@noble/hashes/blake2b';
-import { sha256 } from '@noble/hashes/sha2';
 
 // ── bech32m encoding (BIP-350) ──
 
@@ -416,11 +415,19 @@ export function bonsaiSingleKeyBody(publicKey: Uint8Array): Uint8Array {
   return body;
 }
 
-/** 33 bytes: scheme `0x01`, then SHA-256 of the single-key body. */
+const BONSAI_COMMITMENT_PERS = new TextEncoder().encode('ZcashIP273Script');
+
+/** 33 bytes: scheme `0x01`, then BLAKE2b-256 (`ZcashIP273Script`) of the single-key body. */
 export function bonsaiReceiver(publicKey: Uint8Array): Uint8Array {
   const receiver = new Uint8Array(BONSAI_RECEIVER_LEN);
   receiver[0] = BONSAI_SCHEME;
-  receiver.set(sha256(bonsaiSingleKeyBody(publicKey)), 1);
+  receiver.set(
+    blake2b(bonsaiSingleKeyBody(publicKey), {
+      dkLen: 32,
+      personalization: BONSAI_COMMITMENT_PERS,
+    }),
+    1,
+  );
   return receiver;
 }
 
