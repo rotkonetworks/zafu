@@ -44,6 +44,11 @@ export const QR_DENSITY_PRESETS: DensityPreset[] = [
   { key: 'voting', label: 'voting', bytes: 200, detail: '~v9 · vizor voting · default' },
   { key: 'migration', label: 'migration', bytes: 300, detail: '~v11 · vizor migration' },
 ];
+/** Shared animated-QR cadence. A few hundred milliseconds, inside 60–700. */
+export const QR_FRAME_MIN_MS = 60;
+export const QR_FRAME_MAX_MS = 700;
+export const QR_FRAME_DEFAULT_MS = 300;
+
 const DENSITY_DEFAULT = 200;
 const DENSITY_MIN = 100;
 const DENSITY_MAX = 300;
@@ -67,7 +72,7 @@ interface AnimatedQrDisplayProps {
   size?: number;
   /** max base64 chars per frame (legacy mode; kept for back-compat) */
   chunkSize?: number;
-  /** ms between frames (default 300 = ~3 fps; 200/120 used by some flows) */
+  /** ms between frames (default {@link QR_FRAME_DEFAULT_MS}; 200/120 used by some flows) */
   frameInterval?: number;
   /** show the live playback-speed slider under the QR (default true, multipart only) */
   showSpeedControl?: boolean;
@@ -142,7 +147,7 @@ export function AnimatedQrDisplay({
   urType,
   size = 256,
   chunkSize = DEFAULT_CHUNK_SIZE,
-  frameInterval = 300,
+  frameInterval = QR_FRAME_DEFAULT_MS,
   showSpeedControl = true,
   showDensityControl = true,
   densityBytes = DENSITY_DEFAULT,
@@ -161,7 +166,8 @@ export function AnimatedQrDisplay({
   // ── playback speed (ms/frame) with a persisted preference ──────────────
   const [intervalMs, setIntervalMs] = useState(frameInterval);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clampSpeed = (v: number) => Math.min(700, Math.max(60, Math.round(v)));
+  const clampSpeed = (v: number) =>
+    Math.min(QR_FRAME_MAX_MS, Math.max(QR_FRAME_MIN_MS, Math.round(v)));
 
   useEffect(() => {
     let cancelled = false;
@@ -505,11 +511,11 @@ export function AnimatedQrDisplay({
           */}
           <input
             type='range'
-            min={60}
-            max={700}
+            min={QR_FRAME_MIN_MS}
+            max={QR_FRAME_MAX_MS}
             step={20}
-            value={760 - intervalMs}
-            onChange={e => changeSpeed(760 - Number(e.target.value))}
+            value={QR_FRAME_MIN_MS + QR_FRAME_MAX_MS - intervalMs}
+            onChange={e => changeSpeed(QR_FRAME_MIN_MS + QR_FRAME_MAX_MS - Number(e.target.value))}
             className='w-full accent-zigner-gold'
           />
           <div className='flex justify-between text-xs opacity-70'>

@@ -12,6 +12,7 @@
  */
 
 import { blake2b } from '@noble/hashes/blake2b';
+import { sha256 } from '@noble/hashes/sha2';
 
 // ── bech32m encoding (BIP-350) ──
 
@@ -383,4 +384,120 @@ export function orchardReceiverOf(ua: string): Uint8Array | undefined {
     at = start + len[0];
   }
   return undefined;
+}
+
+/** Provisional ZIP 316 typecode for a format-0 post-quantum receiver. */
+export const BONSAI_UA_TYPECODE = 0x04;
+export const BONSAI_SCHEME = 0x01;
+export const BONSAI_RECEIVER_LEN = 33;
+
+export type BonsaiUaNetwork = 'main' | 'test' | 'regtest';
+
+/** ZIP 316 defines `tu` and `tutest`. `turegtest` is that same prefix for regtest. */
+export function bonsaiUaHrp(network: BonsaiUaNetwork): string {
+  if (network === 'main') {
+    return 'tu';
+  }
+  if (network === 'test') {
+    return 'tutest';
+  }
+  return 'turegtest';
+}
+
+/** `PUSH<40>(public key) OP_CHECKPQSIG`. */
+export function bonsaiSingleKeyBody(publicKey: Uint8Array): Uint8Array {
+  if (publicKey.length !== 40) {
+    throw new Error(`bonsai public key must be 40 bytes, got ${publicKey.length}`);
+  }
+  const body = new Uint8Array(42);
+  body[0] = 40;
+  body.set(publicKey, 1);
+  body[41] = 0xba;
+  return body;
+}
+
+/** 33 bytes: scheme `0x01`, then SHA-256 of the single-key body. */
+export function bonsaiReceiver(publicKey: Uint8Array): Uint8Array {
+  const receiver = new Uint8Array(BONSAI_RECEIVER_LEN);
+  receiver[0] = BONSAI_SCHEME;
+  receiver.set(sha256(bonsaiSingleKeyBody(publicKey)), 1);
+  return receiver;
+}
+
+export function encodeBonsaiUnifiedAddress(
+  publicKey: Uint8Array,
+  network: BonsaiUaNetwork,
+): string {
+  return encodeUnifiedItems(
+    [{ typecode: BONSAI_UA_TYPECODE, bytes: bonsaiReceiver(publicKey) }],
+    bonsaiUaHrp(network),
+  );
+}
+
+/** Format 0 and this key's scheme and commitment. */
+export function bonsaiOutputPays(
+  publicKey: Uint8Array,
+  format: number,
+  scheme: number,
+  commitment: Uint8Array,
+): boolean {
+  if (format !== 0 || commitment.length !== 32) {
+    return false;
+  }
+  const receiver = bonsaiReceiver(publicKey);
+  return scheme === receiver[0] && commitment.every((byte, i) => byte === receiver[i + 1]);
+}
+
+/**
+ * The 33-byte PQ receiver inside a `tu` address.
+ * An unknown scheme is kept. A transparent, Sapling, or second PQ receiver
+ * is rejected, and so is an unknown MUST-understand metadata item.
+ */
+export function bonsaiReceiverOf(ua: string): Uint8Array | undefined {
+  const decoded = bech32mDecode(ua.trim());
+  if (!decoded || !/^tu(test|regtest)?$/.test(decoded.hrp) || decoded.data.length < 48) {
+    return undefined;
+  }
+  let raw: Uint8Array;
+  try {
+    raw = f4Unjumble(decoded.data);
+  } catch {
+    return undefined;
+  }
+  const endOfItems = raw.length - 16;
+  for (let i = 0; i < 16; i++) {
+    if (raw[endOfItems + i] !== (i < decoded.hrp.length ? decoded.hrp.charCodeAt(i) : 0)) {
+      return undefined;
+    }
+  }
+  const body = raw.subarray(0, endOfItems);
+  let receiver: Uint8Array | undefined;
+  let previous = -1;
+  for (let at = 0; at < endOfItems; ) {
+    const type = readCompactSize(body, at);
+    const len = type && readCompactSize(body, at + type[1]);
+    if (!type || !len) {
+      return undefined;
+    }
+    const start = at + type[1] + len[1];
+    const end = start + len[0];
+    if (end > endOfItems || type[0] <= previous) {
+      return undefined;
+    }
+    previous = type[0];
+    const allowed =
+      (type[0] === BONSAI_UA_TYPECODE && len[0] === BONSAI_RECEIVER_LEN) ||
+      (type[0] === 0x03 && len[0] === 43) ||
+      (type[0] >= 0xc0 && type[0] <= 0xdf) ||
+      (type[0] === 0xe0 && len[0] === 4) ||
+      (type[0] === 0xe1 && len[0] === 8);
+    if (!allowed) {
+      return undefined;
+    }
+    if (type[0] === BONSAI_UA_TYPECODE) {
+      receiver = body.slice(start, end);
+    }
+    at = end;
+  }
+  return receiver;
 }

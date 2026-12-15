@@ -195,6 +195,16 @@ describe('parseConnectCode', () => {
     }
     expect(result.reason).toBe('signing-request');
   });
+
+  it('names a bonsai signature instead of treating it as a connect code', () => {
+    const result = parseConnectCode('ur:zcash-pq-sig/1-1/data');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.reason).toBe('signing-request');
+    expect(result.message).toMatch(/bonsai signature/);
+  });
 });
 
 describe('parseConnectCodeBytes (keystone / multi-frame path)', () => {
