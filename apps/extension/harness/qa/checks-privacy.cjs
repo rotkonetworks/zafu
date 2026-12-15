@@ -119,6 +119,8 @@ module.exports = {
       for (const ready of [true, false]) {
         const z = await fresh(c);
         try {
+          // from the settings visit on: kept ready (the default) starts nym as soon as nym is on
+          const t0 = Date.now();
           const pg = await z.open('/settings/network/connections', 'popup.html', 1500);
           // nym is opt-in: its per-network sheet opens once it is chosen
           await L.toggle(pg, 'send over nym', true);
@@ -132,10 +134,13 @@ module.exports = {
             .getAttribute('aria-checked');
           await L.toggle(pg, 'keep nym ready while unlocked', ready);
           await pg.close();
-          const t0 = Date.now();
+          // turned off, it counts from then: before that it was kept ready, by default
+          const since = ready ? t0 : Date.now();
           const home = await z.open('/', 'popup.html', 1000);
           await L.sleep(45000);
-          const startedIdle = z.logs(/\[nym\] (starting|ready)/, t0).map(l => l.text.slice(0, 60));
+          const startedIdle = z
+            .logs(/\[nym\] (starting|ready)/, since)
+            .map(l => l.text.slice(0, 60));
           const tSend = Date.now();
           const send = await z.open('/send', 'popup.html', 1000);
           await L.sleep(30000);
@@ -149,7 +154,8 @@ module.exports = {
       }
       c.file('nym.json', out);
       const ok =
-        out.on.beforeSend.some(s => /ready/.test(s)) &&
+        // started without a send; how soon it is ready is the mixnet's, not zafu's
+        out.on.beforeSend.length > 0 &&
         !out.off.beforeSend.length &&
         out.off.atSendScreen.length > 0;
       return {

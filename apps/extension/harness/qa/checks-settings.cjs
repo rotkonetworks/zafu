@@ -46,7 +46,8 @@ module.exports = {
         const r = await A.open('/receive', 'popup.html', 3500);
         const addr = ((await L.text(r)).match(/\bu1[0-9a-z]{100,}/) ?? [])[0];
         await r.close();
-        const ct = await A.open('/contacts?add=1', 'popup.html', 1500);
+        // adding by address is its own tab of the add screen now
+        const ct = await A.open('/inbox/add?tab=address&from=contacts', 'popup.html', 1500);
         await ct.waitForTimeout(600);
         await ct.locator('[aria-label=address]').fill(addr);
         await ct.locator('[aria-label=name]').fill('qa backup friend');
