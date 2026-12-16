@@ -83,6 +83,22 @@ export async function deriveZcashTransparent(
   return deriveZcashTransparentAddress(mnemonic, account, index, mainnet);
 }
 
+/** derive NU8 post-quantum transparent (tu1 / tutest1) address from mnemonic */
+export async function deriveZcashPqTransparent(
+  mnemonic: string,
+  account: number,
+  mainnet = true,
+): Promise<string> {
+  const zcashWasm = (await loadZcashWasm()) as {
+    derive_bonsai_address(
+      seedPhrase: string,
+      accountIndex: number,
+      mainnet: boolean,
+    ): { address: string };
+  };
+  return zcashWasm.derive_bonsai_address(mnemonic, account, mainnet).address;
+}
+
 /** load zcash wasm module from extension root (cached after first init) */
 let zcashWasmCache: unknown;
 async function loadZcashWasm() {

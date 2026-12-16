@@ -177,6 +177,34 @@ commitment_bundle_json, next_delegation_state_json }` (no `shares`) and
   `voting-wasm` `local_chain_e2e` ran these bindings against a local svoted
   v1.6.1-rc.5 (37 proposals, votes on 37 and 17, tally finalized).
 
+## 2026-12-17 rebuild - NU8 Bonsai post-quantum transparent pool (`v0.14.0`)
+
+- source repo: `rotkonetworks/zcli`, tag `v0.14.0`, branch `master`, rev
+  `b652ce5` (PR #46, `crates/zcash-wasm/src/pq_transparent.rs` + `SpendKeys`
+  methods).
+- why: adds Phase 2 NU8 Bonsai post-quantum transparent pool support:
+  `derive_bonsai_address`, `zip317_pq_shielding_fee_zat`,
+  `build_pq_shielding_tx`, `build_ironwood_to_pq_tx`, and matching methods on
+  `SpendKeys` (`bonsai_address`, `build_pq_shielding_tx`,
+  `build_ironwood_to_pq_tx`).
+- tests: `cargo test --offline -p zafu-wasm --no-default-features --lib` 115
+  passed, 0 failed (1 ignored Speculos).
+- toolchain: nightly `rustc 1.102.0-nightly (5f4effd57 2026-11-13)`,
+  wasm-bindgen CLI 0.2.129, wasm-opt (binaryen) 130.
+- size: post `-Oz` 8,319,036 bytes.
+- shared imported memory verified: `./zafu_wasm_bg.js.memory flags=0x03 min=51 max=32768`.
+- sha256(zafu_wasm_bg.wasm) =
+  d4c291f6448d7e527253779c00c9f0bdb1b8c5cff9bd18479009074424c345c0
+- sha256(zafu_wasm.js) =
+  429519bba3e4c1e1bfe56ccfcb0beb3630968b53b228a49960a4529b5e2fcbeb
+- sha256(zafu_wasm.d.ts) =
+  2b59fa61531d528990119cde6a9ed7941bfdf57b7c030dec4dccba2925f3117f
+- sha256(zafu_wasm_bg.wasm.d.ts) =
+  f027359a16502ed48fd630d7c929d6101bdc3f0cc24e8ed8a05f3b66b2ada33d
+- rayon snippet hash unchanged (`wasm-bindgen-rayon-38edf6e439f6d70d`); patched
+  `workerHelpers.js` (`wbgRayonBase`) verified in both `packages/zcash-wasm/`
+  and `apps/extension/public/zafu-wasm/`.
+
 ## 2026-12-15 rebuild - zakura 7.0.0 final (NU8 mainnet 3,685,000 + testnet 4,726,000)
 
 - source repo: `rotkonetworks/zcli`, tag `v0.13.0`, branch `master`, rev

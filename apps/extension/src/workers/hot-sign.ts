@@ -13,6 +13,20 @@ import { Box } from '@repo/encryption/box';
 import { Key } from '@repo/encryption/key';
 import { openKeySeal, type SealedVault } from '../shared/vault-seal';
 
+export interface BonsaiAddressInfo {
+  address: string;
+  public_key_hex: string;
+  commitment_hex: string;
+}
+
+export interface PqTxResult {
+  tx_hex: string;
+  txid: string;
+  fee_zat: number;
+  output_zat: number;
+  input_count: number;
+}
+
 /** the wasm SpendKeys surface the worker uses (zcli crates/zcash-wasm/src/hot_sign.rs) */
 export interface SpendKeys {
   ufvk(): string;
@@ -20,6 +34,23 @@ export interface SpendKeys {
   sign_pczt(pcztHex: string): string;
   transparent_pubkey(index: number): string;
   sign_shielding(index: number, unsignedTxHex: string, sighashesJson: string): string;
+  bonsai_address(): BonsaiAddressInfo;
+  build_pq_shielding_tx(
+    utxosJson: string,
+    recipientAddress: string,
+    targetHeight: number,
+    expectedBranchId: number,
+    memoHex?: string | null,
+  ): PqTxResult;
+  build_ironwood_to_pq_tx(
+    ironwoodNotesJson: string,
+    recipientPqAddress: string,
+    amount: bigint,
+    ironwoodAnchorHex: string,
+    ironwoodMerklePathsJson: string,
+    targetHeight: number,
+    expectedBranchId: number,
+  ): PqTxResult;
   free(): void;
 }
 

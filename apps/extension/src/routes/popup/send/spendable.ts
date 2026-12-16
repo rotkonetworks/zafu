@@ -87,19 +87,45 @@ export const shieldFeeZat = (nTInputs: number): bigint => {
   return MARGINAL_FEE * BigInt(Math.max(logicalActions, GRACE_ACTIONS));
 };
 
+/** Serialized size of one single-key Bonsai PQ `tx_in` (ZIP-317 rev 3). */
+const PQ_TX_IN_SIZE = 7901;
+/** ZIP-317 rev 3 divides the PQ transparent input byte total by 800. */
+const ZIP317_PQ_BYTES_PER_ACTION = 800;
+
+export const isPqTransparentAddress = (address: string): boolean =>
+  /^(tu1|tutest1)/.test(address.trim());
+
+/** ZIP-317 rev 3 logical actions for `n` single-key Bonsai PQ inputs. */
+const zip317PqTransparentActions = (nPqInputs: number): number =>
+  Math.ceil((nPqInputs * PQ_TX_IN_SIZE) / ZIP317_PQ_BYTES_PER_ACTION);
+
+/**
+ * ZIP-317 rev 3 fee for a PQ transparent shielding transaction (one padded
+ * 2-action Ironwood output bundle plus the Bonsai PQ input side). Kept
+ * numerically identical to `zafu_wasm::zip317_pq_shielding_fee`.
+ */
+export const pqShieldFeeZat = (nPqInputs: number): bigint => {
+  const logicalActions = MIN_SHIELDED_ACTIONS + zip317PqTransparentActions(nPqInputs);
+  return MARGINAL_FEE * BigInt(Math.max(logicalActions, GRACE_ACTIONS));
+};
+
 /**
  * What shielding these coins costs, from the address of each coin: hot and
  * ledger send one transaction per address, zigner signs them all in one.
+ * Post-quantum transparent coins (`tu1...`) always shield in their own v7 tx.
  */
 export const shieldFeeFor = (coinAddresses: readonly string[], together: boolean): bigint => {
+  const pqCoins = coinAddresses.filter(isPqTransparentAddress);
+  const legacyCoins = coinAddresses.filter(a => !isPqTransparentAddress(a));
+  const pqFee = pqCoins.length ? pqShieldFeeZat(pqCoins.length) : 0n;
   if (together) {
-    return coinAddresses.length ? shieldFeeZat(coinAddresses.length) : 0n;
+    return pqFee + (legacyCoins.length ? shieldFeeZat(legacyCoins.length) : 0n);
   }
   const perAddress = new Map<string, number>();
-  for (const a of coinAddresses) {
+  for (const a of legacyCoins) {
     perAddress.set(a, (perAddress.get(a) ?? 0) + 1);
   }
-  return [...perAddress.values()].reduce((sum, n) => sum + shieldFeeZat(n), 0n);
+  return pqFee + [...perAddress.values()].reduce((sum, n) => sum + shieldFeeZat(n), 0n);
 };
 
 /**
@@ -144,11 +170,12 @@ export interface SpendableMax {
  */
 export const maxSendable = (
   noteValues: bigint[],
-  opts: { transparentRecipient: boolean },
+  opts: { transparentRecipient: boolean; pqTransparentRecipient?: boolean },
 ): SpendableMax => {
   const total = noteValues.reduce((s, v) => s + v, 0n);
-  const nTOutputs = opts.transparentRecipient ? 1 : 0;
-  const nZOutputs = opts.transparentRecipient ? 0 : 1;
+  // 1 PQ output = 42 bytes -> ceil(42 / 34) = 2 ZIP-317 transparent output actions
+  const nTOutputs = opts.pqTransparentRecipient ? 2 : opts.transparentRecipient ? 1 : 0;
+  const nZOutputs = opts.transparentRecipient || opts.pqTransparentRecipient ? 0 : 1;
   const feeZat = computeFeeZat(noteValues.length, nZOutputs, nTOutputs, false);
   if (total <= feeZat) {
     return { amountZat: 0n, feeZat, nSpends: noteValues.length };
@@ -180,10 +207,10 @@ export interface SendQuote {
 export const quoteSend = (
   noteValues: bigint[],
   amountZat: bigint,
-  opts: { transparentRecipient: boolean },
+  opts: { transparentRecipient: boolean; pqTransparentRecipient?: boolean },
 ): SendQuote => {
-  const nTOutputs = opts.transparentRecipient ? 1 : 0;
-  const nZOutputs = opts.transparentRecipient ? 0 : 1;
+  const nTOutputs = opts.pqTransparentRecipient ? 2 : opts.transparentRecipient ? 1 : 0;
+  const nZOutputs = opts.transparentRecipient || opts.pqTransparentRecipient ? 0 : 1;
   const sum = (vs: bigint[]) => vs.reduce((t, v) => t + v, 0n);
   // the fee for exactly these notes: with change only when some is left over
   const feeFor = (vs: bigint[] | undefined) =>

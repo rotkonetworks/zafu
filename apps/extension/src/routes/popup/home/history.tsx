@@ -192,9 +192,9 @@ export const HistoryContent = ({
   const zcashStoreId = useStore(activeZcashStoreId);
   const wallet = useStore(selectEffectiveWalletId);
   const isMainnet = useStore(selectZcashIsMainnet);
-  const { tAddresses } = useTransparentAddresses(isMainnet);
+  const { allTAddresses } = useTransparentAddresses(isMainnet);
   // the last transparent check, the only thing that asks the node about these addresses
-  const tCheckedAt = useTransparentBalance(tAddresses).last?.at;
+  const tCheckedAt = useTransparentBalance(allTAddresses).last?.at;
   const { workerSyncHeight } = useZcashSyncStatus();
   const latestBlockHeight = useSyncProgress().tip;
   const queryClient = useQueryClient();
@@ -222,7 +222,7 @@ export const HistoryContent = ({
     zcashHistoryQuery(
       zcashStoreId,
       zidecarUrl,
-      tAddresses,
+      allTAddresses,
       tCheckedAt,
       network === 'zcash' && historyEnabled,
     ),

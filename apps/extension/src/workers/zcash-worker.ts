@@ -43,7 +43,11 @@ import {
   zignerSignRequest,
 } from '../routes/popup/send/zcash-send-cbor-helpers';
 import { bytesToHex } from '../shared/cbor-wire';
-import { shieldFeeZat } from '../routes/popup/send/spendable';
+import {
+  isPqTransparentAddress,
+  pqShieldFeeZat,
+  shieldFeeZat,
+} from '../routes/popup/send/spendable';
 import { nu63ActivationHeight } from '../config/feature-flags';
 import {
   applyTreeWrites,
@@ -65,7 +69,8 @@ import {
   type Trees,
   type TreeWrite,
 } from './note-trees';
-import { ironwoodBranchRefusal } from './branch-ids';
+import { ironwoodBranchRefusal, NU8_BRANCH_HEX } from './branch-ids';
+import { signWithBonsaiBudget, type BonsaiCountStore } from '@repo/wallet/bonsai-signing';
 import { isCaughtUp, NOT_CAUGHT_UP } from './caught-up';
 import { describeNode, measuredProtocol, type NodeInfo } from '../state/keyring/node-info';
 import type { ZcashChainCheck } from '../state/keyring/network-worker';
@@ -1060,6 +1065,45 @@ const idbPutMeta = async (walletId: string, key: string, value: unknown): Promis
   await txComplete(tx);
 };
 
+/**
+ * Durable monotonic Bonsai signature budget, stored in `meta` under a sentinel
+ * walletId so wallet rescans or deletes never reset a key's used count.
+ */
+const BONSAI_BUDGET_CEILING = 2 ** 20;
+const BONSAI_META_WALLET = '__bonsai__';
+const bonsaiCountStore: BonsaiCountStore = {
+  read: async (keyId: string) => {
+    const db = await getDb();
+    const tx = db.transaction('meta', 'readonly');
+    const row = await new Promise<{ value?: unknown } | undefined>((resolve, reject) => {
+      const req = tx.objectStore('meta').get([BONSAI_META_WALLET, keyId]);
+      req.onsuccess = () => resolve(req.result as { value?: unknown } | undefined);
+      req.onerror = () => reject(req.error ?? new Error('bonsai counter unreadable'));
+    });
+    return typeof row?.value === 'number' ? row.value : 0;
+  },
+  write: async (keyId: string, next: number) => {
+    await idbPutMeta(BONSAI_META_WALLET, keyId, next);
+  },
+};
+
+const reserveBonsaiSignatures = async (pqAddress: string, count: number): Promise<void> => {
+  for (let i = 0; i < count; i++) {
+    await signWithBonsaiBudget({
+      keyId: pqAddress,
+      ceiling: BONSAI_BUDGET_CEILING,
+      request: undefined,
+      store: bonsaiCountStore,
+      plan: (issued, ceiling) => ({
+        countUsed: issued,
+        next: issued + 1,
+        budgetWarning: issued + 1 >= ceiling / 2,
+      }),
+      sign: () => undefined,
+    });
+  }
+};
+
 const idbGetAllByIndex = async <T>(
   store: string,
   indexName: string,
@@ -1780,7 +1824,8 @@ const transparentHistory = lastOrWait<TransparentHistoryRow[]>(3000, e =>
   console.warn(`[zcash-worker] get-history: transparent history failed: ${errText(e)}`),
 );
 
-const isTransparentRecipient = (addr: string): boolean => /^(t1|t3|tm|t2)/.test(addr.trim());
+const isTransparentRecipient = (addr: string): boolean =>
+  /^(t1|t3|tm|t2|tu1|tutest1)/.test(addr.trim());
 
 const computeTurnstileFee = (nOrchardSpends: number): bigint => {
   const orchardActions = Math.max(nOrchardSpends, MIN_ORCHARD_ACTIONS);
@@ -5139,10 +5184,11 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         const sendState = await loadState(walletId);
         const amountZat = BigInt(sendPayload.amount);
 
-        // determine recipient type for fee calc
+        // determine recipient type for fee calc (1 PQ output = 42 bytes -> 2 ZIP-317 actions)
+        const isPqTransparent = isPqTransparentAddress(sendPayload.recipient);
         const isTransparent = isTransparentRecipient(sendPayload.recipient);
         const nZOutputs = isTransparent ? 0 : 1;
-        const nTOutputs = isTransparent ? 1 : 0;
+        const nTOutputs = isPqTransparent ? 2 : isTransparent ? 1 : 0;
 
         emitProgress('selecting notes', `${sendState.notes.length} notes available`);
 
@@ -5260,6 +5306,11 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                   'have no memo field. Send to a shielded (unified) address to include a memo.',
               );
             }
+            if (isPqTransparent && iwReportedBranchHex !== NU8_BRANCH_HEX) {
+              throw new Error(
+                'post-quantum transparent sends require nu8 · this node is not on nu8 yet',
+              );
+            }
 
             const iwNotesJson = selected.map(n => ({
               value: Number(n.value),
@@ -5293,6 +5344,18 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
                 spendAccount,
                 sendPayload.mainnet,
                 async keys => {
+                  if (isPqTransparent) {
+                    const pqBuilt = keys.build_ironwood_to_pq_tx(
+                      JSON.stringify(iwNotesJson),
+                      sendPayload.recipient,
+                      amountZat,
+                      anchorHex,
+                      JSON.stringify(iwPathsForWasm),
+                      sendTip.height,
+                      parseInt(iwReportedBranchHex, 16),
+                    );
+                    return pqBuilt.tx_hex;
+                  }
                   const built = (await proveViaOffscreen({
                     fn: 'build_ironwood_send_pczt',
                     args: [
@@ -5568,6 +5631,9 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         const sendState = await loadState(walletId);
         const amountZat = BigInt(sendPayload.amount);
 
+        if (isPqTransparentAddress(sendPayload.recipient)) {
+          throw new Error('post-quantum transparent sends require a hot wallet for now');
+        }
         const isTransparent = isTransparentRecipient(sendPayload.recipient);
         const nZOutputs = isTransparent ? 0 : 1;
         const nTOutputs = isTransparent ? 1 : 0;
@@ -6899,8 +6965,12 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           throw new Error('no transparent UTXOs to shield');
         }
 
+        // partition NU8 PQ transparent UTXOs (tu1...) from legacy BIP-44 t-branch UTXOs
+        const pqUtxos = allUtxos.filter(u => isPqTransparentAddress(u.address));
+        const legacyUtxos = allUtxos.filter(u => !isPqTransparentAddress(u.address));
+        const legacyTAddresses = tAddresses.filter(a => !isPqTransparentAddress(a));
         // one group per t-branch index: WASM signs all inputs with one key
-        const byIndex = utxosByTIndex(allUtxos, tAddresses);
+        const byIndex = utxosByTIndex(legacyUtxos, legacyTAddresses);
 
         // live consensus branch id for the ZIP-244 sighash + v5 header (NU6.3-safe)
         const shieldBranchIdHex = await build.race(fetchBranchIdHex(client));
@@ -7010,6 +7080,65 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
             totalShielded += shieldAmount;
             totalFee += fee;
             totalUtxos += utxos.length;
+          }
+
+          if (pqUtxos.length > 0) {
+            if (shieldBranchIdHex !== NU8_BRANCH_HEX) {
+              throw new Error('post-quantum shielding requires nu8 · this node is not on nu8 yet');
+            }
+            const pqGroupZat = pqUtxos.reduce((sum, u) => sum + u.valueZat, 0n);
+            const pqFee = pqShieldFeeZat(pqUtxos.length);
+            if (pqGroupZat <= pqFee) {
+              console.warn('[zcash-worker] skipping post-quantum UTXOs: they do not cover the fee');
+            } else {
+              const pqInfo = keys.bonsai_address();
+              if (!pqUtxos.every(u => u.address === pqInfo.address)) {
+                throw new Error(
+                  `post-quantum transparent input is not on pocket ${shieldAccount}'s bonsai address`,
+                );
+              }
+              const pqUtxosJson = JSON.stringify(
+                pqUtxos.map(u => ({
+                  txid: hexEncode(u.txid),
+                  vout: u.outputIndex,
+                  value: u.valueZat.toString(),
+                  address: u.address,
+                })),
+              );
+              progress('building & proving transaction', `${pqUtxos.length} post-quantum inputs`);
+              // persist monotonic Bonsai signature budget before signing so a retry never reuses an index
+              await reserveBonsaiSignatures(pqInfo.address, pqUtxos.length);
+              const pqBuilt = keys.build_pq_shielding_tx(
+                pqUtxosJson,
+                recipient,
+                tip.height,
+                parseInt(shieldBranchIdHex, 16),
+                null,
+              );
+              build.commit();
+              progress('broadcasting transaction');
+              const result = await client.sendTransaction(hexDecode(pqBuilt.tx_hex));
+              if (result.errorCode !== 0) {
+                throw new Error(`broadcast failed (${result.errorCode}): ${result.errorMessage}`);
+              }
+              lastTxid = await resolveBroadcastTxid(result, pqBuilt.tx_hex, serverUrl);
+              const pqShieldAmount = BigInt(pqBuilt.output_zat);
+              const pqActualFee = BigInt(pqBuilt.fee_zat);
+              await recordSentTx({
+                walletId,
+                txid: lastTxid,
+                amount: pqShieldAmount.toString(),
+                fee: pqActualFee.toString(),
+                recipient,
+                pool: 'ironwood',
+                kind: 'shield',
+                sentAt: Date.now(),
+                expiryHeight: parseExpiryHeight(pqBuilt.tx_hex),
+              });
+              totalShielded += pqShieldAmount;
+              totalFee += pqActualFee;
+              totalUtxos += pqUtxos.length;
+            }
           }
         });
 

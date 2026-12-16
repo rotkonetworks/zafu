@@ -170,9 +170,10 @@ export const ZcashContent = ({
   const walletBirthday = useQuery(birthdayQuery).data ?? 0;
 
   // the transparent figure is the last check: asked on intent, never on a timer
-  const { tAddresses, lookBack, due } = useTransparentAddresses(isMainnet);
+  const { tAddresses, pqAddress, allTAddresses, lookBack, due } =
+    useTransparentAddresses(isMainnet);
   const transparent = useTransparentBalance(
-    tAddresses,
+    allTAddresses,
     due ? ask => lookBack(ask, queryClient) : undefined,
   );
   const transparentZat = transparent.last?.zat ?? 0n;
@@ -184,7 +185,7 @@ export const ZcashContent = ({
     if (lastRead && newTip(eachBlock, tip, transparent.last)) {
       transparent.check(tip);
     }
-  }, [lastRead, eachBlock, tip, tAddresses.length]);
+  }, [lastRead, eachBlock, tip, allTAddresses.length]);
 
   // per-pool split (orchard legacy / ironwood active)
   const poolsQ = useWorkerValue(
@@ -553,6 +554,7 @@ export const ZcashContent = ({
           hasMnemonic={hasMnemonic}
           watchOnly={watchOnly}
           tAddresses={tAddresses}
+          pqAddress={pqAddress}
           funded={transparent.last?.funded}
           isMainnet={isMainnet}
           zidecarUrl={zidecarUrl}

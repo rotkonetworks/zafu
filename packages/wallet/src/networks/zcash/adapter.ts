@@ -7,6 +7,7 @@
 
 import type { NetworkAdapter, NetworkBalance, NetworkTransaction, SendParams } from '../adapter';
 import type { ZignerWallet, PendingTransaction } from '../common/types';
+import { bonsaiReceiverOf } from './unified-address';
 // import { ZCASH_NETWORKS, type ZcashNetworkConfig } from './types';
 
 export class ZcashAdapter implements NetworkAdapter {
@@ -75,6 +76,7 @@ export class ZcashAdapter implements NetworkAdapter {
 
   validateAddress(address: string): boolean {
     // Zcash unified addresses start with 'u1' (mainnet) or 'utest1' (testnet)
+    // PQ transparent addresses start with 'tu1' (mainnet) or 'tutest1' (testnet)
     // Sapling addresses start with 'zs' or 'ztestsapling'
     // Transparent addresses start with 't1' or 't3' (mainnet) or 'tm' (testnet)
     return (
@@ -82,7 +84,8 @@ export class ZcashAdapter implements NetworkAdapter {
       address.startsWith('utest1') ||
       address.startsWith('zs') ||
       address.startsWith('t1') ||
-      address.startsWith('t3')
+      address.startsWith('t3') ||
+      bonsaiReceiverOf(address) !== undefined
     );
   }
 
