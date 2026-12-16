@@ -6,6 +6,24 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.13.0
+
+NU8 post-quantum transparent pool support for receiving, shielding, and sending.
+
+### Zcash
+
+- Post-quantum transparent receive: hot wallets default to Bonsai `tu1` /
+  `tutest1` transparent addresses (ZIP 316 rev 2), with a switch for legacy
+  `t1` addresses.
+- Balance and history discovery automatically checks post-quantum transparent
+  UTXOs alongside legacy transparent addresses.
+- One-tap hot shielding supports NU8 v7 post-quantum transparent UTXOs into
+  Ironwood with ZIP-317 rev 3 fee pricing and a durable monotonic Bonsai
+  signature counter.
+- Sending from Ironwood to `tu1` / `tutest1` post-quantum transparent
+  addresses builds and signs NU8 v7 transactions with ZIP-317 rev 3 output
+  pricing.
+
 ## 29.12.0
 
 NU8 on mainnet, settings in seven groups, transparent sends on lightwalletd servers, and post-quantum identity in beta.
