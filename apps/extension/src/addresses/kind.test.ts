@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sha256 } from '@noble/hashes/sha2';
 import { deriveZcashTransparentAddress } from '@repo/wallet/networks/zcash/derive';
-import { encodeUnifiedItems, fixOrchardAddress } from '@repo/wallet/networks/zcash/unified-address';
+import {
+  encodeBonsaiUnifiedAddress,
+  encodeUnifiedItems,
+  fixOrchardAddress,
+} from '@repo/wallet/networks/zcash/unified-address';
 import {
   addressKind,
   addressLabel,
@@ -293,5 +297,30 @@ describe('the zcash send recipient, decoded for real', () => {
     expect(zcashPayRefusal(TEX, true, false)).toBe(
       'a tex address takes public zec only · please ask for a u1 or t1 address',
     );
+  });
+
+  it('decodes, labels, and network-checks NU8 post-quantum transparent (tu1/tutest1) addresses', () => {
+    const pk = new Uint8Array(40).fill(0x42);
+    const tu1 = encodeBonsaiUnifiedAddress(pk, 'main');
+    const tutest1 = encodeBonsaiUnifiedAddress(pk, 'test');
+    expect(tu1).toMatch(/^tu1/);
+    expect(tutest1).toMatch(/^tutest1/);
+
+    expect(zcashAddressOf(tu1)).toEqual({ pool: 'transparent', mainnet: true, pq: true });
+    expect(zcashAddressOf(tutest1)).toEqual({ pool: 'transparent', mainnet: false, pq: true });
+    expect(addressKind(tu1)).toEqual({ kind: 'zcash', pool: 'transparent', pq: true });
+    expect(addressKind(tutest1)).toEqual({ kind: 'zcash', pool: 'transparent', pq: true });
+    expect(addressLabel({ address: tu1, network: 'zcash' })).toBe('zcash · post-quantum');
+
+    // network match and refusal
+    expect(zcashPayRefusal(tu1, true, false)).toBeUndefined();
+    expect(zcashPayRefusal(tutest1, false, false)).toBeUndefined();
+    expect(zcashPayRefusal(tutest1, true, false)).toBe(TESTNET_ON_MAIN);
+    expect(zcashPayRefusal(tu1, false, false)).toBe(MAIN_ON_TESTNET);
+
+    // bad checksum is rejected
+    expect(zcashAddressOf(flipLast(tu1))).toBeUndefined();
+    expect(zcashPayRefusal(flipLast(tu1), true, false)).toBe(BAD);
+    expect(addressKind(flipLast(tu1))).toEqual({ kind: 'unknown' });
   });
 });

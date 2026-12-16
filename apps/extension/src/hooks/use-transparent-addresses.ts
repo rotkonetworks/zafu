@@ -18,7 +18,11 @@ import { useStore, type AllSlices } from '../state';
 import { zcashViewKey } from '../state/zcash-view-key';
 import { selectEffectiveKeyInfo, keyRingSelector, selectActiveNetwork } from '../state/keyring';
 import { selectActiveZcashWallet } from '../state/wallets';
-import { deriveZcashTransparent, deriveZcashTransparentFromUfvk } from './use-address';
+import {
+  deriveZcashPqTransparent,
+  deriveZcashTransparent,
+  deriveZcashTransparentFromUfvk,
+} from './use-address';
 import { activeZcashStoreId, activeAccountIndex } from '../state/pockets';
 import {
   pocketTransparentIndices,
@@ -287,6 +291,49 @@ export const sweepDue = async (source: TSource): Promise<boolean> => {
   );
 };
 
+/**
+ * A hot pocket's NU8 Bonsai post-quantum transparent address (`tu1...` / `tutest1...`),
+ * sealed at rest per pocket store so subsequent opens avoid loading wasm.
+ */
+export const pqTransparentAddressQuery = (source: TSource, isMainnet: boolean) =>
+  queryOptions({
+    queryKey: [
+      'zcashPqAddr',
+      source.keyInfo?.id,
+      source.storeId,
+      source.pocket,
+      isMainnet,
+      source.isZcash,
+    ],
+    queryFn: async (): Promise<string | undefined> => {
+      const { keyInfo, keyRing, storeId, pocket, isZcash } = source;
+      if (!isZcash || !keyInfo || keyInfo.type !== 'mnemonic') {
+        return undefined;
+      }
+      try {
+        const cacheKey = `zcashPqAddr:${storeId ?? keyInfo.id}` as keyof LocalStorageState;
+        const cached = await readEncrypted<unknown>(
+          localExtStorage,
+          sessionExtStorage,
+          cacheKey,
+        ).catch(() => null);
+        if (typeof cached === 'string' && cached.length > 0) {
+          return cached;
+        }
+        const mnemonic = await keyRing.getMnemonic(keyInfo.id);
+        const addr = await deriveZcashPqTransparent(mnemonic, pocket, isMainnet);
+        if (addr) {
+          void writeEncrypted(localExtStorage, sessionExtStorage, cacheKey, addr);
+        }
+        return addr || undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    retry: false,
+    staleTime: Infinity,
+  });
+
 /** the transparent-address query for the active pocket, built from the store as it is now */
 export const activeTransparentAddressesQuery = (s: AllSlices, isMainnet: boolean) =>
   transparentAddressesQuery(tAddrSource(s), isMainnet);
@@ -294,15 +341,21 @@ export const activeTransparentAddressesQuery = (s: AllSlices, isMainnet: boolean
 export function useTransparentAddresses(isMainnet: boolean) {
   const source = useStore(useShallow(tAddrSource));
   const { data = NONE, isPending } = useQuery(transparentAddressesQuery(source, isMainnet));
+  const pqAddress = useQuery(pqTransparentAddressQuery(source, isMainnet)).data;
   const due = useQuery({
     queryKey: ['zcashTSweepDue', source.storeId, source.keyInfo?.id],
     queryFn: () => sweepDue(source),
     enabled: source.isZcash,
   }).data;
+  const allTAddresses = pqAddress ? [...data.tAddresses, pqAddress] : data.tAddresses;
   return {
     /** this pocket's first check looks back once (sweepDue); undefined until read */
     due,
     tAddresses: data.tAddresses,
+    /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot wallets only */
+    pqAddress,
+    /** every transparent address to check/shield (legacy t-branch + PQ Bonsai) */
+    allTAddresses,
     isLoading: isPending,
     missing: data.missing,
     lookBack: (

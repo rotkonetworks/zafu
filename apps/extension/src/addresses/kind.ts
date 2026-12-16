@@ -10,13 +10,13 @@
  */
 import { sha256 } from '@noble/hashes/sha2';
 import { keccak_256 } from '@noble/hashes/sha3';
-import { orchardReceiverOf } from '@repo/wallet/networks/zcash/unified-address';
+import { bonsaiReceiverOf, orchardReceiverOf } from '@repo/wallet/networks/zcash/unified-address';
 import type { ContactAddress, ContactNetwork } from '../state/contacts';
 
 export type AddressChain = ContactNetwork;
 
 export type AddressKind =
-  | { kind: 'zcash'; pool: 'shielded' | 'transparent' | 'tex' }
+  | { kind: 'zcash'; pool: 'shielded' | 'transparent' | 'tex'; pq?: true }
   | { kind: 'penumbra' }
   | { kind: 'bitcoin' }
   | { kind: 'evm' }
@@ -158,7 +158,20 @@ const isSegwit = (s: string): boolean => {
 };
 
 /** bech32 prefixes of other chains, never read as cosmos */
-const NOT_COSMOS = new Set(['bc', 'tb', 'bcrt', 'ltc', 'tltc', 'tex', 'zs', 'u', 'utest']);
+const NOT_COSMOS = new Set([
+  'bc',
+  'tb',
+  'bcrt',
+  'ltc',
+  'tltc',
+  'tex',
+  'zs',
+  'u',
+  'utest',
+  'tu',
+  'tutest',
+  'turegtest',
+]);
 
 /**
  * A cosmos-sdk account: classic bech32 over 20 or 32 bytes. The ibc chains
@@ -250,6 +263,8 @@ const PENUMBRA = new RegExp(`^penumbra(compat)?1${BECH32}{50,}$`);
 export interface ZcashAddress {
   pool: 'shielded' | 'transparent' | 'tex';
   mainnet: boolean;
+  /** true for NU8 post-quantum transparent addresses (`tu1...` / `tutest1...`) */
+  pq?: true;
 }
 
 /** base58check t-address version bytes: true mainnet, false testnet */
@@ -265,6 +280,14 @@ const unifiedAddress = (s: string): ZcashAddress | undefined => {
   const hrp = s.slice(0, s.lastIndexOf('1')).toLowerCase();
   return /^u(test|regtest)?$/.test(hrp) && orchardReceiverOf(s)
     ? { pool: 'shielded', mainnet: hrp === 'u' }
+    : undefined;
+};
+
+/** ZIP 316 rev 2 post-quantum transparent address (`tu1...` / `tutest1...`) */
+const pqTransparentAddress = (s: string): ZcashAddress | undefined => {
+  const hrp = s.slice(0, s.lastIndexOf('1')).toLowerCase();
+  return /^tu(test|regtest)?$/.test(hrp) && bonsaiReceiverOf(s)
+    ? { pool: 'transparent', mainnet: hrp === 'tu', pq: true }
     : undefined;
 };
 
@@ -294,7 +317,7 @@ const transparentAddress = (s: string): ZcashAddress | undefined => {
 /** a zcash address zafu can pay, decoded for real; undefined for anything else */
 export const zcashAddressOf = (raw: string): ZcashAddress | undefined => {
   const s = raw.trim();
-  return unifiedAddress(s) ?? texAddress(s) ?? transparentAddress(s);
+  return unifiedAddress(s) ?? pqTransparentAddress(s) ?? texAddress(s) ?? transparentAddress(s);
 };
 
 /**
@@ -334,6 +357,9 @@ export const addressKind = (raw: string, chain?: AddressChain): AddressKind => {
   }
   if (ZCASH_TRANSPARENT.test(s)) {
     return { kind: 'zcash', pool: 'transparent' };
+  }
+  if (pqTransparentAddress(s)) {
+    return { kind: 'zcash', pool: 'transparent', pq: true };
   }
   if (ZCASH_TEX.test(s)) {
     return { kind: 'zcash', pool: 'tex' };
@@ -455,7 +481,7 @@ export const addressLabel = (
   }
   const k = addressKind(a.address, network);
   return k.kind === 'zcash'
-    ? `zcash · ${k.pool}`
+    ? `zcash · ${k.pq ? 'post-quantum' : k.pool}`
     : k.kind === 'cosmos'
       ? (COSMOS_PREFIXES[k.prefix] ?? `cosmos · ${k.prefix}`)
       : chainLabel(network);

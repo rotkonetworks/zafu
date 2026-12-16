@@ -93,6 +93,8 @@ export interface ShieldTransparentProps {
   watchOnly?: { label: string; mainnet: boolean; orchardFvk?: string; ufvk?: string; id?: string };
   /** the pocket's t-addresses; position is the derivation index the worker signs with */
   tAddresses: string[];
+  /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot wallets only */
+  pqAddress?: string;
   /** how many of them hold funds right now (each swap has its own address) */
   funded?: number;
   isMainnet: boolean;
@@ -105,6 +107,7 @@ export const ShieldTransparent = ({
   hasMnemonic,
   watchOnly,
   tAddresses,
+  pqAddress,
   funded,
   isMainnet,
   zidecarUrl,
@@ -113,7 +116,8 @@ export const ShieldTransparent = ({
   const storeId = useStore(activeZcashStoreId);
   const keyRing = useStore(keyRingSelector);
   const { requestAuth, PasswordModal } = usePasswordGate();
-  const { last, shielded } = useTransparentBalance(tAddresses);
+  const hotShieldAddresses = pqAddress ? [...tAddresses, pqAddress] : tAddresses;
+  const { last, shielded } = useTransparentBalance(hotShieldAddresses);
   const backend = useStore(selectZcashBackend);
   // what went out: the sheet keeps showing it once the coins leave the figures
   const [moved, setMoved] = useState<{ zat: bigint; funded?: number; feeZat?: bigint }>();
@@ -229,7 +233,7 @@ export const ShieldTransparent = ({
         storeId ?? selectedKeyInfo.id,
         vault,
         zidecarUrl,
-        tAddresses,
+        hotShieldAddresses,
         isMainnet,
         key,
       );
@@ -249,7 +253,7 @@ export const ShieldTransparent = ({
     keyRing,
     shielding,
     transparentZat,
-    tAddresses,
+    hotShieldAddresses,
     isMainnet,
     zidecarUrl,
     requestAuth,

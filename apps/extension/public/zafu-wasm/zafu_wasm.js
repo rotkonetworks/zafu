@@ -377,6 +377,65 @@ export class SpendKeys {
         wasm.__wbg_spendkeys_free(ptr, 0);
     }
     /**
+     * Derive this account's NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`).
+     * @returns {any}
+     */
+    bonsai_address() {
+        const ret = wasm.spendkeys_bonsai_address(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Build, prove, and sign a v7 NU8 Ironwood shielded -> PQ transparent (`tu1...` / `tutest1...`) transaction.
+     * @param {string} ironwood_notes_json
+     * @param {string} recipient_pq_address
+     * @param {bigint} amount
+     * @param {string} ironwood_anchor_hex
+     * @param {string} ironwood_merkle_paths_json
+     * @param {number} target_height
+     * @param {number} expected_branch_id
+     * @returns {any}
+     */
+    build_ironwood_to_pq_tx(ironwood_notes_json, recipient_pq_address, amount, ironwood_anchor_hex, ironwood_merkle_paths_json, target_height, expected_branch_id) {
+        const ptr0 = passStringToWasm0(ironwood_notes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(recipient_pq_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(ironwood_anchor_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(ironwood_merkle_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.spendkeys_build_ironwood_to_pq_tx(this.__wbg_ptr, ptr0, len0, ptr1, len1, amount, ptr2, len2, ptr3, len3, target_height, expected_branch_id);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Build, prove, and sign a v7 NU8 PQ transparent -> Ironwood shielding transaction.
+     * @param {string} utxos_json
+     * @param {string} recipient_address
+     * @param {number} target_height
+     * @param {number} expected_branch_id
+     * @param {string | null} [memo_hex]
+     * @returns {any}
+     */
+    build_pq_shielding_tx(utxos_json, recipient_address, target_height, expected_branch_id, memo_hex) {
+        const ptr0 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(recipient_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(memo_hex) ? 0 : passStringToWasm0(memo_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len2 = WASM_VECTOR_LEN;
+        const ret = wasm.spendkeys_build_pq_shielding_tx(this.__wbg_ptr, ptr0, len0, ptr1, len1, target_height, expected_branch_id, ptr2, len2);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Parse the phrase once and keep only its seed. The error never quotes the
      * phrase.
      * @param {string} seed_phrase
@@ -1187,6 +1246,38 @@ export function build_ironwood_send_pczt_multi(ufvk_str, ironwood_notes_json, ou
 }
 
 /**
+ * JS-facing v7 NU8 Ironwood shielded -> PQ transparent (`tu1...` / `tutest1...`) builder.
+ * @param {string} seed_phrase
+ * @param {number} account_index
+ * @param {string} ironwood_notes_json
+ * @param {string} recipient_pq_address
+ * @param {bigint} amount
+ * @param {string} ironwood_anchor_hex
+ * @param {string} ironwood_merkle_paths_json
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @returns {any}
+ */
+export function build_ironwood_to_pq_tx(seed_phrase, account_index, ironwood_notes_json, recipient_pq_address, amount, ironwood_anchor_hex, ironwood_merkle_paths_json, target_height, expected_branch_id, mainnet) {
+    const ptr0 = passStringToWasm0(seed_phrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(ironwood_notes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_pq_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passStringToWasm0(ironwood_anchor_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passStringToWasm0(ironwood_merkle_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ret = wasm.build_ironwood_to_pq_tx(ptr0, len0, account_index, ptr1, len1, ptr2, len2, amount, ptr3, len3, ptr4, len4, target_height, expected_branch_id, mainnet);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Build merkle paths for note positions by replaying compact blocks from a checkpoint.
  *
  * # Arguments
@@ -1234,6 +1325,34 @@ export function build_merkle_paths_ironwood(tree_state_hex, compact_blocks_json,
     const ptr2 = passStringToWasm0(note_positions_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len2 = WASM_VECTOR_LEN;
     const ret = wasm.build_merkle_paths_ironwood(ptr0, len0, ptr1, len1, ptr2, len2, anchor_height);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * JS-facing v7 NU8 PQ transparent -> Ironwood shielded transaction builder.
+ * @param {string} seed_phrase
+ * @param {number} account_index
+ * @param {string} utxos_json
+ * @param {string} recipient_address
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @param {string | null} [memo_hex]
+ * @returns {any}
+ */
+export function build_pq_shielding_tx(seed_phrase, account_index, utxos_json, recipient_address, target_height, expected_branch_id, mainnet, memo_hex) {
+    const ptr0 = passStringToWasm0(seed_phrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(memo_hex) ? 0 : passStringToWasm0(memo_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_shielding_tx(ptr0, len0, account_index, ptr1, len1, ptr2, len2, target_height, expected_branch_id, mainnet, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -1798,6 +1917,23 @@ export function create_sign_request(account_index, sighash_hex, alphas_json, sum
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
+}
+
+/**
+ * Derive a pocket's NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`).
+ * @param {string} seed_phrase
+ * @param {number} account_index
+ * @param {boolean} mainnet
+ * @returns {any}
+ */
+export function derive_bonsai_address(seed_phrase, account_index, mainnet) {
+    const ptr0 = passStringToWasm0(seed_phrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.derive_bonsai_address(ptr0, len0, account_index, mainnet);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
 }
 
 /**
@@ -3538,6 +3674,16 @@ export function witness_sync_update_ironwood(start_frontier_hex, compact_blocks_
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for shielding `n_pq_inputs` Bonsai PQ UTXOs.
+ * @param {number} n_pq_inputs
+ * @returns {bigint}
+ */
+export function zip317_pq_shielding_fee_zat(n_pq_inputs) {
+    const ret = wasm.zip317_pq_shielding_fee_zat(n_pq_inputs);
+    return BigInt.asUintN(64, ret);
 }
 
 /**

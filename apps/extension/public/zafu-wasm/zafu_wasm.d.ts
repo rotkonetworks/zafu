@@ -89,6 +89,18 @@ export class SpendKeys {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Derive this account's NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`).
+     */
+    bonsai_address(): any;
+    /**
+     * Build, prove, and sign a v7 NU8 Ironwood shielded -> PQ transparent (`tu1...` / `tutest1...`) transaction.
+     */
+    build_ironwood_to_pq_tx(ironwood_notes_json: string, recipient_pq_address: string, amount: bigint, ironwood_anchor_hex: string, ironwood_merkle_paths_json: string, target_height: number, expected_branch_id: number): any;
+    /**
+     * Build, prove, and sign a v7 NU8 PQ transparent -> Ironwood shielding transaction.
+     */
+    build_pq_shielding_tx(utxos_json: string, recipient_address: string, target_height: number, expected_branch_id: number, memo_hex?: string | null): any;
+    /**
      * Parse the phrase once and keep only its seed. The error never quotes the
      * phrase.
      */
@@ -336,6 +348,11 @@ export function build_ironwood_send_pczt(ufvk_str: string, ironwood_notes_json: 
 export function build_ironwood_send_pczt_multi(ufvk_str: string, ironwood_notes_json: string, outputs_json: string, fee: bigint, ironwood_anchor_hex: string, ironwood_merkle_paths_json: string, account_index: number, target_height: number, expected_branch_id: number, mainnet: boolean, expiry_delta?: number | null): any;
 
 /**
+ * JS-facing v7 NU8 Ironwood shielded -> PQ transparent (`tu1...` / `tutest1...`) builder.
+ */
+export function build_ironwood_to_pq_tx(seed_phrase: string, account_index: number, ironwood_notes_json: string, recipient_pq_address: string, amount: bigint, ironwood_anchor_hex: string, ironwood_merkle_paths_json: string, target_height: number, expected_branch_id: number, mainnet: boolean): any;
+
+/**
  * Build merkle paths for note positions by replaying compact blocks from a checkpoint.
  *
  * # Arguments
@@ -354,6 +371,11 @@ export function build_merkle_paths(tree_state_hex: string, compact_blocks_json: 
  * the ironwood frontier from GetTreeState and cmxs from ironwood bundles.
  */
 export function build_merkle_paths_ironwood(tree_state_hex: string, compact_blocks_json: string, note_positions_json: string, anchor_height: number): any;
+
+/**
+ * JS-facing v7 NU8 PQ transparent -> Ironwood shielded transaction builder.
+ */
+export function build_pq_shielding_tx(seed_phrase: string, account_index: number, utxos_json: string, recipient_address: string, target_height: number, expected_branch_id: number, mainnet: boolean, memo_hex?: string | null): any;
 
 /**
  * Build the one-way turnstile migration PCZT: spend the supplied orchard
@@ -549,6 +571,11 @@ export function compute_txid(tx_hex: string): string;
  * transferred to the cold wallet via QR code.
  */
 export function create_sign_request(account_index: number, sighash_hex: string, alphas_json: any, summary: string): string;
+
+/**
+ * Derive a pocket's NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`).
+ */
+export function derive_bonsai_address(seed_phrase: string, account_index: number, mainnet: boolean): any;
 
 export function describe_pczt_for_ledger(pczt_hex: string, mainnet: boolean): string;
 
@@ -1071,6 +1098,11 @@ export function witness_sync_update(start_frontier_hex: string, compact_blocks_j
 export function witness_sync_update_ironwood(start_frontier_hex: string, compact_blocks_json: string, existing_witnesses_json: string, new_notes_json: string): any;
 
 /**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for shielding `n_pq_inputs` Bonsai PQ UTXOs.
+ */
+export function zip317_pq_shielding_fee_zat(n_pq_inputs: number): bigint;
+
+/**
  * ZIP-317 conventional fee for an ironwood shielding transaction with `n`
  * transparent P2PKH inputs (JS-visible; see [`zip317_shielding_fee`]).
  */
@@ -1110,8 +1142,10 @@ export interface InitOutput {
     readonly apply_signature_contributions: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly build_ironwood_send_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number, number];
     readonly build_ironwood_send_pczt_multi: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number, number];
+    readonly build_ironwood_to_pq_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_merkle_paths: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly build_merkle_paths_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly build_pq_shielding_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number];
     readonly build_turnstile_migration_pczt: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_unsigned_pczt: (a: number, b: number, c: any, d: number, e: number, f: bigint, g: bigint, h: number, i: number, j: any, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_unsigned_shielding_transaction: (a: number, b: number, c: number, d: number, e: bigint, f: bigint, g: number, h: number, i: number, j: number) => [number, number, number, number];
@@ -1126,6 +1160,7 @@ export interface InitOutput {
     readonly complete_transaction: (a: number, b: number, c: any, d: any) => [number, number, number, number];
     readonly compute_txid: (a: number, b: number) => [number, number, number, number];
     readonly create_sign_request: (a: number, b: number, c: number, d: any, e: number, f: number) => [number, number, number, number];
+    readonly derive_bonsai_address: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly describe_pczt_for_ledger: (a: number, b: number, c: number) => [number, number, number, number];
     readonly door_pake_check: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly door_pake_confirm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -1198,6 +1233,9 @@ export interface InitOutput {
     readonly plan_transparent_transaction: (a: number, b: number, c: bigint, d: number, e: number) => [number, number, number, number];
     readonly redact_pczt_compact: (a: number, b: number) => [number, number, number, number];
     readonly shielding_pool_for_height: (a: number, b: number) => [number, number];
+    readonly spendkeys_bonsai_address: (a: number) => [number, number, number];
+    readonly spendkeys_build_ironwood_to_pq_tx: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number];
+    readonly spendkeys_build_pq_shielding_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number];
     readonly spendkeys_new: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly spendkeys_receiving_address: (a: number) => [number, number, number, number];
     readonly spendkeys_sign_pczt: (a: number, b: number, c: number) => [number, number, number, number];
@@ -1247,6 +1285,7 @@ export interface InitOutput {
     readonly witness_extract_path_ironwood: (a: number, b: number) => [number, number, number];
     readonly witness_sync_update: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly witness_sync_update_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
+    readonly zip317_pq_shielding_fee_zat: (a: number) => bigint;
     readonly zip317_shielding_fee_zat: (a: number) => bigint;
     readonly zt_encode_frames: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly zt_encode_frames_auto: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

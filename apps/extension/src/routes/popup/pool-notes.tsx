@@ -346,7 +346,8 @@ const TransparentSection = ({
 }) => {
   const unit = useUnit();
   const queryClient = useQueryClient();
-  const { tAddresses, lookBack, due } = useTransparentAddresses(isMainnet);
+  const { tAddresses, pqAddress, allTAddresses, lookBack, due } =
+    useTransparentAddresses(isMainnet);
   const sweep = (ask: Parameters<typeof lookBack>[0]) => lookBack(ask, queryClient);
   const {
     last,
@@ -354,9 +355,9 @@ const TransparentSection = ({
     failed,
     check,
     lookBack: askOlder,
-  } = useTransparentBalance(tAddresses, due ? sweep : undefined);
+  } = useTransparentBalance(allTAddresses, due ? sweep : undefined);
   // once per open, as soon as the addresses and whether this check looks back are known
-  const ready = tAddresses.length > 0 && due !== undefined;
+  const ready = allTAddresses.length > 0 && due !== undefined;
   useEffect(() => {
     if (ready) {
       check();
@@ -393,6 +394,7 @@ const TransparentSection = ({
           hasMnemonic={hasMnemonic}
           watchOnly={watchOnly}
           tAddresses={tAddresses}
+          pqAddress={pqAddress}
           funded={last?.funded}
           isMainnet={isMainnet}
           zidecarUrl={zidecarUrl}

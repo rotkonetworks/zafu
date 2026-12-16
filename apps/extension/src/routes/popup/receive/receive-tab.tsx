@@ -24,6 +24,7 @@ import {
   derivePenumbraEphemeralFromFvk,
 } from '../../../hooks/use-address';
 import { Button } from '@repo/ui/components/ui/button';
+import { Segmented } from '@repo/ui/components/ui/segmented';
 import { useCopy } from '@repo/ui/hooks/use-copy';
 import {
   useTransparentAddresses,
@@ -58,7 +59,9 @@ export function ZcashReceive({
   const transparent = addrType === 'transparent';
   const isMainnet = useStore(selectZcashIsMainnet);
   const t = useTransparentAddresses(isMainnet);
-  const shown = transparent ? (t.tAddresses[0] ?? '') : address;
+  const [legacyTransparent, setLegacyTransparent] = useState(false);
+  const showPq = transparent && !!t.pqAddress && !legacyTransparent;
+  const shown = transparent ? (showPq ? t.pqAddress! : (t.tAddresses[0] ?? '')) : address;
   // a retired shielded address stays on screen until its replacement lands,
   // but it can't be handed out again
   const pending = stale && !transparent;
@@ -85,6 +88,19 @@ export function ZcashReceive({
 
   return (
     <>
+      {transparent && t.pqAddress && t.tAddresses[0] && !held && (
+        <div className='mb-3 flex justify-center'>
+          <Segmented
+            label='transparent format'
+            value={legacyTransparent ? 'legacy' : 'pq'}
+            onChange={v => setLegacyTransparent(v === 'legacy')}
+            options={[
+              { value: 'pq', label: 'post-quantum' },
+              { value: 'legacy', label: 'legacy t1' },
+            ]}
+          />
+        </div>
+      )}
       <AddressView
         address={held ?? shown}
         loading={transparent ? t.isLoading : loading}
@@ -92,9 +108,11 @@ export function ZcashReceive({
         label={
           held
             ? 'payment request'
-            : transparent
-              ? 'transparent address · public'
-              : 'shielded address'
+            : showPq
+              ? 'transparent · post-quantum'
+              : transparent
+                ? 'transparent address · public'
+                : 'shielded address'
         }
         hint={transparent ? 'shield after receiving' : 'one address per sender'}
         tone={transparent ? 'public' : 'plain'}

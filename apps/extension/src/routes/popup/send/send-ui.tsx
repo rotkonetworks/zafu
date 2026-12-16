@@ -23,7 +23,7 @@ export const Addr = ({ children }: { children: string }) => (
   </Clipped>
 );
 
-export const isTransparentAddress = (a: string) => /^(t1|t3|tm|t2)/.test(a.trim());
+export const isTransparentAddress = (a: string) => /^(t1|t3|tm|t2|tu1|tutest1)/.test(a.trim());
 
 export const Main = ({ children, className }: { children: ReactNode; className?: string }) => (
   <main className={cn('flex min-h-0 grow flex-col overflow-y-auto px-4', className)}>

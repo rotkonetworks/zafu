@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeFeeZat,
+  isPqTransparentAddress,
   maxSendable,
+  pqShieldFeeZat,
   quoteSend,
   shieldFeeFor,
   shieldFeeZat,
@@ -112,6 +114,28 @@ describe('shield fee', () => {
     expect(shieldFeeFor(coins, false)).toBe(shieldFeeZat(2) + shieldFeeZat(1));
     expect(shieldFeeFor(coins, true)).toBe(shieldFeeZat(3));
     expect(shieldFeeFor([], true)).toBe(0n);
+  });
+
+  it('prices NU8 post-quantum transparent shielding and sends per ZIP-317 rev 3', () => {
+    expect(isPqTransparentAddress('tu1abc')).toBe(true);
+    expect(isPqTransparentAddress('tutest1abc')).toBe(true);
+    expect(isPqTransparentAddress('t1abc')).toBe(false);
+    // matches zafu_wasm::zip317_pq_shielding_fee: ceil(7901*n/800) + 2 actions
+    expect(pqShieldFeeZat(1)).toBe(60_000n);
+    expect(pqShieldFeeZat(2)).toBe(110_000n);
+    // mixed PQ + legacy coins shield in separate txs
+    expect(shieldFeeFor(['tu1x', 't1a'], false)).toBe(60_000n + 15_000n);
+    // Ironwood -> PQ output is 42 bytes -> ceil(42/34) = 2 transparent output actions
+    const notes = [zec(1)];
+    const pqMax = maxSendable(notes, { transparentRecipient: true, pqTransparentRecipient: true });
+    expect(pqMax.feeZat).toBe(20_000n);
+    expect(pqMax.amountZat).toBe(zec(1) - 20_000n);
+    const pqQuote = quoteSend(notes, pqMax.amountZat, {
+      transparentRecipient: true,
+      pqTransparentRecipient: true,
+    });
+    expect(pqQuote.ok).toBe(true);
+    expect(pqQuote.feeZat).toBe(20_000n);
   });
 });
 

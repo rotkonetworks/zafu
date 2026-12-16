@@ -28,9 +28,9 @@ const ADDRESS = /^[A-Za-z0-9]+$/;
 /** `name` or `name.N`, N in 1..9999 without leading zeros */
 const PARAM = /^([a-zA-Z][a-zA-Z0-9+-]*)(?:\.([1-9]\d{0,3}))?$/;
 
-/** t-addresses (and TEX) can't carry a memo */
+/** t-addresses (legacy, TEX, and NU8 post-quantum tu1) can't carry a memo */
 export const isTransparentAddress = (address: string): boolean =>
-  /^(t1|t3|tm|t2|tex1|textest1)/.test(address);
+  /^(t1|t3|tm|t2|tex1|textest1|tu1|tutest1)/.test(address);
 
 export const isZip321Uri = (text: string): boolean => /^zcash:/i.test(text.trim());
 

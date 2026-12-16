@@ -553,14 +553,17 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
     }
   }, [step, recipient, findByAddress, markAddressUsed, pickedContact]);
 
-  const recipientPool = zcashAddressOf(recipient)?.pool;
+  const recipientAddr = zcashAddressOf(recipient);
+  const recipientPool = recipientAddr?.pool;
+  const recipientIsPq = !!recipientAddr?.pq;
   const recipientIsTransparent = recipientPool === 'transparent' || recipientPool === 'tex';
   // a transparent recipient may be paid from the public balance; a tex from the
-  // shielded pool goes through a fresh address of its own (use-transparent-pay.ts)
+  // shielded pool goes through a fresh address of its own (use-transparent-pay.ts).
+  // PQ transparent (`tu1...`) pays directly from ironwood shielded via v7.
   const tPay = useTransparentPay({
     // a hot wallet signs in the worker; zigner signs both legs in one qr round
     signs: kind === 'hot' || kind === 'zigner',
-    pool: recipientPool,
+    pool: recipientIsPq ? undefined : recipientPool,
     to: recipient.trim(),
     amount,
     mainnet,
@@ -576,8 +579,9 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
     () =>
       maxSendable(spendableNotes, {
         transparentRecipient: recipientIsTransparent,
+        pqTransparentRecipient: recipientIsPq,
       }),
-    [spendableNotes, recipientIsTransparent],
+    [spendableNotes, recipientIsTransparent, recipientIsPq],
   );
 
   /**
@@ -591,8 +595,9 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
     }
     return quoteSend(spendableNotes, BigInt(Math.round(n * 1e8)), {
       transparentRecipient: recipientIsTransparent,
+      pqTransparentRecipient: recipientIsPq,
     });
-  }, [amount, spendableNotes, recipientIsTransparent, notesLoaded]);
+  }, [amount, spendableNotes, recipientIsTransparent, recipientIsPq, notesLoaded]);
 
   // What the form says about the recipient and the amount, derived as typed:
   // decoded for this wallet's network before review, never by its prefix
@@ -627,7 +632,11 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
             [
               toName ?? requestNote,
               shorten(to, 6, 5),
-              recipientIsTransparent ? 'public' : 'shielded',
+              recipientIsPq
+                ? 'public · post-quantum'
+                : recipientIsTransparent
+                  ? 'public'
+                  : 'shielded',
             ]
               .filter(Boolean)
               .join(' · '),
