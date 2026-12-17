@@ -6,6 +6,22 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 29.14.0
+
+Deploy and control Zcash TEE agents and personal zidecar nodes from Zafu, copyable Zcash forum community nodes, connected-dapp active account lookup, and popup fixes.
+
+### Cloud and nodes
+
+- Opt-in Rotko Cloud screen (`agent & nodes` under Tools, and linked from the Zcash node picker) using Zafu's `https://rotko.net` ZID identity with zero background traffic until connected.
+- Deploy `tee-zcash` confidential agents or dedicated `zcash-node` / `zcash-testnet-node` / `zcash` servers and pay directly via Zafu's shielded send flow.
+- Manage running enclaves and nodes in place: power controls, sealed `u1` / `utest1` deposit addresses, one-tap `1 TAZ` testnet faucet drip, and one-tap selection as your constant Zcash node.
+- Zcash node picker lists your deployed personal TEE/zidecar nodes and includes curated public Zcash forum nodes with copy buttons under `your own node`.
+
+### Protocol and popup
+
+- Added `zafu_get_active_account` for connected dapps.
+- Guarded decimal send inputs, deferred IBC switch persistence, improved note memos, and refined the direct Zcash send cue.
+
 ## 29.13.0
 
 NU8 post-quantum transparent pool support for receiving, shielding, and sending.
