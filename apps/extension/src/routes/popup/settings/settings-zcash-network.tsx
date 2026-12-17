@@ -12,7 +12,13 @@ import {
   rescanHeightOf,
   rescanHeightOk,
 } from '../../../components/zcash/sync-status';
-import { ZCASH_MAINNET_ENDPOINTS, findPresetByUrl } from '../../../config/zcash-endpoints';
+import {
+  ZCASH_COMMUNITY_LIGHTWALLETD,
+  ZCASH_MAINNET_ENDPOINTS,
+  findPresetByUrl,
+} from '../../../config/zcash-endpoints';
+import { loadPersonalNodes, type PersonalZcashNode } from '../../../services/rotko-cloud/client';
+import { CopyButton } from '@repo/ui/components/ui/copy-button';
 import { measurePresetLatencies } from '../../../state/keyring/endpoint-latency';
 import { nodeLabel } from '../../../state/keyring/node-info';
 import { hostOf } from '../../../net/destination';
@@ -80,7 +86,59 @@ export const ZcashNodeSheet = ({
 }) => {
   const endpoint = useStore(s => s.networks.networks.zcash.endpoint) ?? '';
   const setEndpoint = useStore(s => s.networks.setNetworkEndpoint);
-  const presets = ZCASH_MAINNET_ENDPOINTS;
+  const navigate = usePopupNav();
+  const [personalNodes, setPersonalNodes] = useState<PersonalZcashNode[]>([]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let live = true;
+    void loadPersonalNodes().then(nodes => {
+      if (live) {
+        setPersonalNodes(nodes);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [open]);
+
+  const presets = [
+    ...ZCASH_MAINNET_ENDPOINTS,
+    ...personalNodes
+      .filter(n => !ZCASH_MAINNET_ENDPOINTS.some(p => p.url === n.url))
+      .map(n => ({
+        id: `own-${n.id}`,
+        label: n.label,
+        url: n.url,
+        region: 'community' as const,
+        kind: n.kind === 'tee-zcash' ? 'your tee agent' : 'your node',
+      })),
+  ];
+
+  const communityList = (
+    <div className='flex max-h-44 flex-col gap-1.5 overflow-y-auto border-t border-border-soft pt-3'>
+      <span className='text-[11px] tracking-[0.06em] text-fg-muted'>
+        community zcash nodes (forums · native grpc)
+      </span>
+      <span className='text-xs leading-relaxed text-fg-muted'>
+        browser extensions need grpc-web · use these as upstream inside your tee agent or zidecar
+      </span>
+      <div className='flex flex-col divide-y divide-border-soft border border-border-soft bg-elev-1'>
+        {ZCASH_COMMUNITY_LIGHTWALLETD.map(n => (
+          <div key={n.id} className='flex items-center justify-between gap-2 px-2.5 py-2'>
+            <div className='flex min-w-0 flex-col'>
+              <span className='truncate text-xs text-fg-high lowercase'>{n.label}</span>
+              <span className='truncate font-mono text-[11px] text-fg-muted'>{n.url}</span>
+            </div>
+            <CopyButton text={n.url} label={`copy ${n.label}`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <NodeSheet
       open={open}
@@ -94,6 +152,19 @@ export const ZcashNodeSheet = ({
       onPick={url => setEndpoint('zcash', url)}
       ownHint={zcashNodeHint}
       onExplain={onExplain}
+      custom={communityList}
+      extra={
+        <Row
+          type='value'
+          label='deploy your own node or agent'
+          description='rotko cloud · pay in zec · optional'
+          onExplain={onExplain}
+          onPress={() => {
+            onOpenChange(false);
+            navigate(PopupPath.CLOUD);
+          }}
+        />
+      }
     />
   );
 };

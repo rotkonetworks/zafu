@@ -78,6 +78,90 @@ export const ZCASH_MAINNET_ENDPOINTS: readonly ZcashEndpointPreset[] = [
 /** testnet's light client; reached only while "zcash testnet" is on */
 export const ZCASH_TESTNET_ENDPOINT = 'https://tzcash.rotko.net';
 
+export interface CommunityLightwalletdNode {
+  readonly id: string;
+  readonly label: string;
+  readonly url: string;
+  readonly network: 'mainnet' | 'testnet';
+  readonly region: RpcEndpointRegion;
+  readonly note: string;
+}
+
+/**
+ * Curated public Zcash lightwalletd nodes from the Zcash Community Forums.
+ *
+ * These servers speak native HTTP/2 gRPC (not browser grpc-web + CORS), so
+ * Chrome extensions cannot talk to them directly without a proxy - they are
+ * used as upstream choices for your own TEE enclave, zclid, or self-hosted
+ * zidecar / Envoy bridge.
+ */
+export const ZCASH_COMMUNITY_LIGHTWALLETD: readonly CommunityLightwalletdNode[] = [
+  {
+    id: 'zec-rocks-global',
+    label: 'zec.rocks (global)',
+    url: 'https://zec.rocks:443',
+    network: 'mainnet',
+    region: 'global',
+    note: 'community zaino / lightwalletd · native grpc',
+  },
+  {
+    id: 'zec-rocks-na',
+    label: 'zec.rocks (north america)',
+    url: 'https://na.zec.rocks:443',
+    network: 'mainnet',
+    region: 'americas',
+    note: 'community node · native grpc',
+  },
+  {
+    id: 'zec-rocks-eu',
+    label: 'zec.rocks (europe)',
+    url: 'https://eu.zec.rocks:443',
+    network: 'mainnet',
+    region: 'europe',
+    note: 'community node · native grpc',
+  },
+  {
+    id: 'zec-rocks-ap',
+    label: 'zec.rocks (asia pacific)',
+    url: 'https://ap.zec.rocks:443',
+    network: 'mainnet',
+    region: 'asia-pacific',
+    note: 'community node · native grpc',
+  },
+  {
+    id: 'zec-rocks-sa',
+    label: 'zec.rocks (south america)',
+    url: 'https://sa.zec.rocks:443',
+    network: 'mainnet',
+    region: 'americas',
+    note: 'community node · native grpc',
+  },
+  {
+    id: 'lightwalletd-com',
+    label: 'mainnet.lightwalletd.com',
+    url: 'https://mainnet.lightwalletd.com:9067',
+    network: 'mainnet',
+    region: 'community',
+    note: 'public lightwalletd · native grpc',
+  },
+  {
+    id: 'mysideoftheweb',
+    label: 'zcash.mysideoftheweb.com',
+    url: 'https://zcash.mysideoftheweb.com:9067',
+    network: 'mainnet',
+    region: 'community',
+    note: 'community lightwalletd · native grpc',
+  },
+  {
+    id: 'zec-rocks-testnet',
+    label: 'zec.rocks (testnet)',
+    url: 'https://testnet.zec.rocks:443',
+    network: 'testnet',
+    region: 'global',
+    note: 'testnet lightwalletd · native grpc',
+  },
+];
+
 /** Find a preset by URL (used to label a user's current endpoint). */
 export function findPresetByUrl(url: string): ZcashEndpointPreset | undefined {
   const normalized = url.replace(/\/$/, '').toLowerCase();

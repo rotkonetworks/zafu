@@ -60,6 +60,7 @@ export const NodeSheet = ({
   egress,
   measure,
   custom,
+  extra,
   ownHint,
   className,
   onExplain,
@@ -75,6 +76,8 @@ export const NodeSheet = ({
   measure: () => Promise<NodeSpeeds>;
   /** extra controls on the your-own-node step */
   custom?: ReactNode;
+  /** extra rows shown under "your own node" on the list step */
+  extra?: ReactNode;
   /** what to say about a typed url that can't be what this chain needs */
   ownHint?: (url: string) => string | undefined;
   /** column-align the sheet where the page itself isn't full width (onboarding) */
@@ -147,6 +150,7 @@ export const NodeSheet = ({
               }}
               onExplain={onExplain}
             />
+            {extra}
           </RowGroup>
           {/* a speed test compares nodes; one node has nothing to compare */}
           {presets.length > 1 && (

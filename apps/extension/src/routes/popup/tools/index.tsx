@@ -103,6 +103,12 @@ export const ToolsPage = () => {
           desc: 'orchard · ironwood',
           path: PopupPath.POOL_NOTES,
         },
+      hasFeature(activeNetwork, 'zcash') && {
+        icon: 'i-ph-cpu',
+        label: 'agent & nodes',
+        desc: 'tee · own zidecar',
+        path: PopupPath.CLOUD,
+      },
     ] as (Tile | false)[]
   )
     .filter((t): t is Tile => !!t)
