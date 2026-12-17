@@ -20,11 +20,17 @@ export const RpcPoolSheet = ({
   chainId,
   open,
   onOpenChange,
+  pending,
+  onCommit,
   children,
 }: {
   chainId: CosmosChainId;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** extra unsaved state owned by the caller (e.g. an IBC chain on/off toggle) */
+  pending?: boolean;
+  /** runs on Save after any node pool edits are written */
+  onCommit?: () => Promise<void> | void;
   /** the chain's own controls, above its nodes */
   children?: ReactNode;
 }) => {
@@ -37,6 +43,13 @@ export const RpcPoolSheet = ({
   }, [pool]);
 
   const dirty = JSON.stringify(clean(draft)) !== JSON.stringify(pool);
+  const canSave = dirty || !!pending;
+  const handleSave = async () => {
+    if (dirty) {
+      await save(draft);
+    }
+    await onCommit?.();
+  };
 
   return (
     <Sheet
@@ -75,7 +88,7 @@ export const RpcPoolSheet = ({
           </Button>
         )}
       </div>
-      <Button className='shrink-0' disabled={!dirty} onClick={() => void save(draft)}>
+      <Button className='shrink-0' disabled={!canSave} onClick={() => void handleSave()}>
         save
       </Button>
     </Sheet>

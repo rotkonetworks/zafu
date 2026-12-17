@@ -319,10 +319,30 @@ const Direct = ({ canCard }: { canCard: boolean }) => {
     }
     return [...rows.values()].sort((a, b) => b.ts - a.ts);
   }, [messages, network, pairRooms, relayThreads, contacts]);
+  const isZcash = network === 'zcash';
+  const [explainOpen, setExplainOpen] = useState(false);
   return (
     <section className='flex flex-col gap-1.5'>
       <div className='flex items-baseline justify-between'>
-        <h2 className='text-xs tracking-[0.04em] text-fg-muted'>direct</h2>
+        <div className='flex items-baseline gap-2'>
+          <h2
+            className={cn(
+              'text-xs tracking-[0.04em]',
+              isZcash ? 'text-zigner-gold' : 'text-fg-muted',
+            )}
+          >
+            direct
+          </h2>
+          {isZcash && (
+            <button
+              type='button'
+              onClick={() => setExplainOpen(true)}
+              className='text-[11px] text-fg-muted hover:text-fg'
+            >
+              how these appear
+            </button>
+          )}
+        </div>
         <button
           type='button'
           data-preload={PopupPath.CONTACTS}
@@ -355,6 +375,12 @@ const Direct = ({ canCard }: { canCard: boolean }) => {
           </div>
         </div>
       )}
+      <Sheet open={explainOpen} onOpenChange={setExplainOpen} title='direct'>
+        <p className='text-[13px]/[1.6] text-fg'>
+          a person shows up here when a shielded zcash memo already on this device names them, or
+          when a direct chat line arrives for them. nothing is copied into a separate list.
+        </p>
+      </Sheet>
     </section>
   );
 };

@@ -340,7 +340,14 @@ const PaySheet = ({
           }
         }}
       >
-        <AmountField id='pay-amount' value={amount} onChange={setAmount} unit='zec' autoFocus />
+        <AmountField
+          id='pay-amount'
+          value={amount}
+          decimals={8}
+          onChange={setAmount}
+          unit='zec'
+          autoFocus
+        />
         <div className='flex flex-col gap-1.5'>
           <label htmlFor='pay-note' className='text-label text-fg-muted'>
             note

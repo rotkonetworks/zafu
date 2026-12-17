@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { matchesSearch } from './send-fields';
+import { matchesSearch, parseDecimalInput } from './send-fields';
 
 describe('asset picker search', () => {
   test('"usdt" matches every registry-named USDT variant by symbol', () => {
@@ -22,5 +22,30 @@ describe('asset picker search', () => {
 
   test('a query with no match matches nothing', () => {
     expect(matchesSearch('USDT.axl', 'zzz')).toBe(false);
+  });
+});
+
+describe('decimal amount input guard (#236)', () => {
+  test('accepts valid non-negative partial decimals and trims outer whitespace', () => {
+    expect(parseDecimalInput('')).toBe('');
+    expect(parseDecimalInput('0')).toBe('0');
+    expect(parseDecimalInput('12')).toBe('12');
+    expect(parseDecimalInput('12.')).toBe('12.');
+    expect(parseDecimalInput('.5')).toBe('.5');
+    expect(parseDecimalInput(' 12.345 ')).toBe('12.345');
+  });
+
+  test('rejects letters, signs, scientific notation, commas, internal spaces, and extra dots', () => {
+    for (const bad of ['e', '1e3', '-1', '+5', '1,5', '1.2.3', '12abc', '1 2', '$5']) {
+      expect(parseDecimalInput(bad), bad).toBeUndefined();
+    }
+  });
+
+  test('enforces optional fractional digit cap', () => {
+    expect(parseDecimalInput('1.12345678', 8)).toBe('1.12345678');
+    expect(parseDecimalInput('1.123456789', 8)).toBeUndefined();
+    expect(parseDecimalInput('12', 0)).toBe('12');
+    expect(parseDecimalInput('12.', 0)).toBeUndefined();
+    expect(parseDecimalInput('12.1', 0)).toBeUndefined();
   });
 });

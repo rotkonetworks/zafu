@@ -235,7 +235,9 @@ describe('units', () => {
     expect(toUnits('1.000000000000000001', 18)).toBe(10n ** 18n + 1n);
     // past 2^53 in the whole part
     expect(toUnits('9007199254740993', 8)).toBe(900_719_925_474_099_300_000_000n);
-    expect(toUnits('1e5', 8)).toBe(0n);
+    for (const bad of ['-1', '1e3', '1e5', '1,5', '1.2.3', '', '.']) {
+      expect(toUnits(bad, 8), bad).toBe(0n);
+    }
   });
 });
 

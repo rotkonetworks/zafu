@@ -1332,6 +1332,7 @@ export const CrosschainSwap = ({
             <AmountField
               label='you pay'
               value={amountIn}
+              decimals={isFromZec ? 8 : token?.decimals}
               onChange={v => {
                 setAmount(v);
                 setError(undefined);
@@ -1378,6 +1379,7 @@ export const CrosschainSwap = ({
             id='swap-out'
             label={`you get${token && isFromZec ? ` · on ${chainName(token.chain)}` : ''}`}
             value={amountOut}
+            decimals={isFromZec ? token?.decimals : 8}
             onChange={v => {
               setHintIn(amountIn || hintIn);
               setTyped(undefined);
