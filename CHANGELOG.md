@@ -6,6 +6,17 @@ This file covers the app release version (`apps/extension/package.json`
 changesets log at `apps/extension/CHANGELOG.md`, which tracks dependency
 bumps for the workspace package.
 
+## 30.0.0
+
+Full Zcash NU8 post-quantum support across hot wallets and air-gapped Zigner cold signers, plus Rotko Cloud TEE agent and personal node control.
+
+### Zcash NU8 and Zigner compatibility
+
+- Full NU8 v7 post-quantum transparent pool support for both hot wallets and Zigner (`v0.20.0+`): Bonsai `tu1` / `tutest1` receive addresses (ZIP 316 rev 2), automatic UTXO discovery, ZIP-317 rev 3 `Ironwood -> tu1/tutest1` sends, and cold `tu1/tutest1 -> Ironwood` shielding over ZIP 374 PCZT v3.
+- Parses optional 40-byte Bonsai public keys (CBOR key `5`) from Zigner's `ur:zcash-accounts` QR export, persists them per account (including in-place backfill when re-scanning an existing Zigner wallet and multi-pocket scans), and verifies `EffectsMismatch` on every V7 PCZT v3 response before broadcast.
+- Refuses `tu1` / `tutest1` sends calmly before Review on hardware signers that do not support NU8 v7 outputs yet (Keystone, Ledger, FROST).
+- Refreshed `zafu-wasm` from `rotkonetworks/zcli` `v0.15.0` with `zakura-pczt` `v3` builders, combiners, and extractors.
+
 ## 29.14.0
 
 Deploy and control Zcash TEE agents and personal zidecar nodes from Zafu, copyable Zcash forum community nodes, connected-dapp active account lookup, and popup fixes.
