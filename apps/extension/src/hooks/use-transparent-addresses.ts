@@ -20,6 +20,7 @@ import { selectEffectiveKeyInfo, keyRingSelector, selectActiveNetwork } from '..
 import { selectActiveZcashWallet } from '../state/wallets';
 import {
   deriveZcashPqTransparent,
+  deriveZcashPqTransparentFromPubkey,
   deriveZcashTransparent,
   deriveZcashTransparentFromUfvk,
 } from './use-address';
@@ -292,8 +293,9 @@ export const sweepDue = async (source: TSource): Promise<boolean> => {
 };
 
 /**
- * A hot pocket's NU8 Bonsai post-quantum transparent address (`tu1...` / `tutest1...`),
- * sealed at rest per pocket store so subsequent opens avoid loading wasm.
+ * A pocket's NU8 Bonsai post-quantum transparent address (`tu1...` / `tutest1...`):
+ * derived from the seed for hot wallets (sealed at rest per pocket store), or
+ * directly from the exported 40-byte Bonsai pubkey for Zigner cold wallets.
  */
 export const pqTransparentAddressQuery = (source: TSource, isMainnet: boolean) =>
   queryOptions({
@@ -304,11 +306,22 @@ export const pqTransparentAddressQuery = (source: TSource, isMainnet: boolean) =
       source.pocket,
       isMainnet,
       source.isZcash,
+      source.watchOnly?.bonsaiPubkey,
     ],
     queryFn: async (): Promise<string | undefined> => {
-      const { keyInfo, keyRing, storeId, pocket, isZcash } = source;
-      if (!isZcash || !keyInfo || keyInfo.type !== 'mnemonic') {
+      const { keyInfo, keyRing, watchOnly, storeId, pocket, isZcash } = source;
+      if (!isZcash || !keyInfo) {
         return undefined;
+      }
+      if (keyInfo.type !== 'mnemonic') {
+        if (!watchOnly?.bonsaiPubkey) {
+          return undefined;
+        }
+        try {
+          return deriveZcashPqTransparentFromPubkey(watchOnly.bonsaiPubkey, isMainnet);
+        } catch {
+          return undefined;
+        }
       }
       try {
         const cacheKey = `zcashPqAddr:${storeId ?? keyInfo.id}` as keyof LocalStorageState;
@@ -352,7 +365,7 @@ export function useTransparentAddresses(isMainnet: boolean) {
     /** this pocket's first check looks back once (sweepDue); undefined until read */
     due,
     tAddresses: data.tAddresses,
-    /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot wallets only */
+    /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot and Zigner wallets */
     pqAddress,
     /** every transparent address to check/shield (legacy t-branch + PQ Bonsai) */
     allTAddresses,

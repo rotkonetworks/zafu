@@ -13,6 +13,7 @@ export const PROVER_FNS = [
   'build_ironwood_send_pczt_multi',
   'build_unsigned_shielding',
   'build_unsigned_shielding_ironwood',
+  'build_pq_shielding_pczt',
   // shielded voting, on the standalone voting-wasm module
   'build_delegation_pczt',
   'finalize_delegation',

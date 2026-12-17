@@ -12,6 +12,7 @@ export interface ScannedAccount {
   ufvk: string;
   accountIndex: number;
   zidPublicKey?: string;
+  bonsaiPubkey?: string;
 }
 
 /** a zigner vault's public facts (`insensitive`) */
@@ -61,5 +62,6 @@ export const zignerPocketRecord = (
     accountIndex: scanned.accountIndex,
     mainnet,
     vaultId: vault.id,
+    ...(scanned.bonsaiPubkey ? { bonsaiPubkey: scanned.bonsaiPubkey } : {}),
   };
 };

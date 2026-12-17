@@ -154,6 +154,7 @@ export async function createZignerWalletEntries(
         // imports flow through the same path and set this explicitly so the
         // signing UI can hide Penumbra/FROST/ZID affordances.
         coldSignerType: data.coldSignerType ?? 'zigner',
+        ...(data.bonsaiPubkey ? { bonsaiPubkey: data.bonsaiPubkey } : {}),
       };
       await local.set('zcashWallets', [zcashWallet, ...existingZcashWallets]);
       await local.set('activeZcashIndex', 0);

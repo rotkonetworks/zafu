@@ -129,6 +129,7 @@ function toZcashExport(parsed: Extract<ParsedConnectCode, { network: 'zcash' }>)
     address: null,
     ufvk: parsed.ufvk,
     zidPublicKey: parsed.zidPublicKey,
+    ...(parsed.bonsaiPubkey ? { bonsaiPubkey: parsed.bonsaiPubkey } : {}),
     coldSignerType: parsed.device,
   } satisfies ZcashFvkExportData;
 }
@@ -212,6 +213,7 @@ export const createZignerSlice =
           address: null,
           ufvk: urExport.ufvk,
           zidPublicKey: urExport.zidPublicKey,
+          ...(urExport.bonsaiPubkey ? { bonsaiPubkey: urExport.bonsaiPubkey } : {}),
           coldSignerType: device,
         };
         const defaultLabel =

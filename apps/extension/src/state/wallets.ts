@@ -25,6 +25,8 @@ export interface ZcashWalletJson {
   accountIndex: number;
   mainnet: boolean;
   ufvk?: string;
+  /** 40-byte hex Bonsai PQ transparent pubkey exported by Zigner (NU8) */
+  bonsaiPubkey?: string;
   /** Transparent (t1.../tm...) address for a transparent-capable Ledger account
    *  (hw-app-btc path). Present marks a transparent Ledger account: the send
    *  flow spends from it and the receive screen shows it. */

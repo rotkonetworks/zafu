@@ -75,6 +75,7 @@ export function buildZignerImport(parsed: ParsedConnectCode): ZignerZafuImport {
     // timestamp, so re-scanning the same device dedups against itself.
     deviceId: parsed.zidPublicKey ?? keystoneDeviceId(parsed.ufvk),
     zidPublicKey: parsed.zidPublicKey,
+    ...(parsed.bonsaiPubkey ? { bonsaiPubkey: parsed.bonsaiPubkey } : {}),
     coldSignerType: parsed.device,
   };
 }

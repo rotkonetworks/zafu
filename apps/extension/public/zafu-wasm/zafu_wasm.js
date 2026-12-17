@@ -1140,6 +1140,21 @@ export function apply_signature_contributions(pczt_hex, contributions_json) {
 }
 
 /**
+ * @param {string} pubkey_hex
+ * @param {boolean} mainnet
+ * @returns {any}
+ */
+export function bonsai_address_from_pubkey(pubkey_hex, mainnet) {
+    const ptr0 = passStringToWasm0(pubkey_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.bonsai_address_from_pubkey(ptr0, len0, mainnet);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Seed-free general ironwood send builder (zigner, watch-only and, signed in the
  * worker by [`SpendKeys`], hot wallets): build the
  * general ironwood send PCZT - spend the wallet's REAL ironwood notes to an
@@ -1325,6 +1340,33 @@ export function build_merkle_paths_ironwood(tree_state_hex, compact_blocks_json,
     const ptr2 = passStringToWasm0(note_positions_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len2 = WASM_VECTOR_LEN;
     const ret = wasm.build_merkle_paths_ironwood(ptr0, len0, ptr1, len1, ptr2, len2, anchor_height);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * JS-facing unsigned v7 NU8 PQ transparent -> Ironwood shielding PCZT v3 builder (for Zigner).
+ * @param {string} bonsai_pubkey_hex
+ * @param {string} utxos_json
+ * @param {string} recipient_address
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @param {string | null} [memo_hex]
+ * @returns {any}
+ */
+export function build_pq_shielding_pczt(bonsai_pubkey_hex, utxos_json, recipient_address, target_height, expected_branch_id, mainnet, memo_hex) {
+    const ptr0 = passStringToWasm0(bonsai_pubkey_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(memo_hex) ? 0 : passStringToWasm0(memo_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_shielding_pczt(ptr0, len0, ptr1, len1, ptr2, len2, target_height, expected_branch_id, mainnet, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -1670,6 +1712,34 @@ export function build_witnesses_and_paths(tree_state_hex, compact_blocks_json, n
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} retained_hex
+ * @param {string} signed_hex
+ * @returns {string}
+ */
+export function combine_and_extract_v7_pczt(retained_hex, signed_hex) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(retained_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(signed_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.combine_and_extract_v7_pczt(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
 }
 
 /**

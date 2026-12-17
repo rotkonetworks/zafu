@@ -25,8 +25,10 @@ export interface ZcashUrExport {
   ufvk: string;
   accountIndex: number;
   label: string | null;
-  /** ZID pubkey hex (32 bytes) — canonical device identity if present */
+  /** ZID pubkey hex (32 bytes) - canonical device identity if present */
   zidPublicKey?: string;
+  /** Bonsai PQ transparent pubkey hex (40 bytes) - Zigner NU8 export, optional */
+  bonsaiPubkey?: string;
 }
 
 export interface ZignerBackupAccount {
@@ -1016,6 +1018,7 @@ export function parseZcashAccountsCbor(cbor: Uint8Array): ZcashUrExport {
   let accountIndex = 0;
   let label: string | null = null;
   let zidPublicKey: string | undefined;
+  let bonsaiPubkey: string | undefined;
 
   for (let i = 0; i < mapLen; i++) {
     const key = reader.readUint();
@@ -1043,11 +1046,19 @@ export function parseZcashAccountsCbor(cbor: Uint8Array): ZcashUrExport {
         } else if (accountKey === 3) {
           label = reader.readTextString();
         } else if (accountKey === 4) {
-          // zid_pubkey (32 bytes) — canonical device identity for zafu dedup
+          // zid_pubkey (32 bytes) - canonical device identity for zafu dedup
           const zidBytes = reader.readByteString();
           zidPublicKey = Array.from(zidBytes)
             .map(b => b.toString(16).padStart(2, '0'))
             .join('');
+        } else if (accountKey === 5) {
+          // bonsai_pubkey (40 bytes) - NU8 PQ transparent pubkey from Zigner
+          const pkBytes = reader.readByteString();
+          if (pkBytes.length === 40) {
+            bonsaiPubkey = Array.from(pkBytes)
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('');
+          }
         }
       }
     }
@@ -1060,12 +1071,12 @@ export function parseZcashAccountsCbor(cbor: Uint8Array): ZcashUrExport {
   const ufvkLength = ufvk.length;
   const ufvkPrefix = ufvk.slice(0, 12);
   if (!isStructurallyValidUfvk(ufvk)) {
-    // We don't include the bad value in the error message — could be partly
+    // We don't include the bad value in the error message - could be partly
     // valid bech32m and we don't want to spray fragments into logs.
     throw new Error(`zcash-accounts: malformed ufvk (length=${ufvkLength}, prefix=${ufvkPrefix}…)`);
   }
 
-  return { ufvk, accountIndex, label, zidPublicKey };
+  return { ufvk, accountIndex, label, zidPublicKey, ...(bonsaiPubkey ? { bonsaiPubkey } : {}) };
 }
 
 /**

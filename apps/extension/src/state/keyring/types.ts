@@ -154,6 +154,8 @@ export interface ZignerZafuImport {
   deviceId: string;
   /** ZID cross-site ed25519 public key (hex), exported from zigner */
   zidPublicKey?: string;
+  /** Bonsai PQ transparent pubkey (40-byte hex), exported from zigner (NU8) */
+  bonsaiPubkey?: string;
   /**
    * Cold signer kind. Defaults to `'zigner'` when omitted (covers all
    * pre-Keystone watch-only imports). Set to `'keystone'` for FVKs imported

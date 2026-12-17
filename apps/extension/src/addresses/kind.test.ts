@@ -318,6 +318,11 @@ describe('the zcash send recipient, decoded for real', () => {
     expect(zcashPayRefusal(tutest1, true, false)).toBe(TESTNET_ON_MAIN);
     expect(zcashPayRefusal(tu1, false, false)).toBe(MAIN_ON_TESTNET);
 
+    // non-PQ hardware signers (Keystone / Ledger / FROST) refuse calmly before Review
+    expect(zcashPayRefusal(tu1, true, false, false)).toMatch(/post-quantum/);
+    expect(zcashPayRefusal(tutest1, false, false, false)).toMatch(/post-quantum/);
+    expect(zcashPayRefusal(u1, true, false, false)).toBeUndefined();
+
     // bad checksum is rejected
     expect(zcashAddressOf(flipLast(tu1))).toBeUndefined();
     expect(zcashPayRefusal(flipLast(tu1), true, false)).toBe(BAD);

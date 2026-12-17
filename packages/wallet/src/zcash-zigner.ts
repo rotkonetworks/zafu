@@ -55,6 +55,8 @@ export interface ZcashFvkExportData {
   ufvk?: string;
   /** ZID pubkey (hex) - canonical device identity, if present (bit 4 flag) */
   zidPublicKey?: string;
+  /** Bonsai PQ transparent pubkey (40-byte hex) - from Zigner NU8 UR export */
+  bonsaiPubkey?: string;
   /**
    * Cold signer kind. Optional; defaults to `'zigner'` when omitted, which
    * preserves backwards compat for every existing import path. Set to
@@ -82,6 +84,8 @@ export interface ZcashWalletImport {
   ufvk?: string;
   /** ZID pubkey (hex) - canonical device identity for zigner dedup */
   zidPublicKey?: string;
+  /** Bonsai PQ transparent pubkey (40-byte hex) - from Zigner NU8 UR export */
+  bonsaiPubkey?: string;
   /** Cold signer kind. Defaults to `'zigner'` when omitted. */
   coldSignerType?: 'zigner' | 'keystone';
 }
@@ -232,6 +236,7 @@ export function createZcashWalletImport(
     address: exportData.address,
     ufvk: exportData.ufvk,
     zidPublicKey: exportData.zidPublicKey,
+    ...(exportData.bonsaiPubkey ? { bonsaiPubkey: exportData.bonsaiPubkey } : {}),
     coldSignerType: exportData.coldSignerType,
   };
 }

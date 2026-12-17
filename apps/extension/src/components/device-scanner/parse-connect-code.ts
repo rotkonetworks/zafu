@@ -48,6 +48,7 @@ export interface ParsedZcashCode {
   ufvk: string;
   mainnet: boolean;
   zidPublicKey?: string;
+  bonsaiPubkey?: string;
 }
 
 export interface ParsedPenumbraCode {
@@ -185,6 +186,7 @@ function fromZcashUrExport(urExport: {
   accountIndex: number;
   label: string | null;
   zidPublicKey?: string;
+  bonsaiPubkey?: string;
 }): ParsedZcashCode {
   return {
     ok: true,
@@ -195,6 +197,7 @@ function fromZcashUrExport(urExport: {
     ufvk: urExport.ufvk,
     mainnet: urExport.ufvk.startsWith('uview1'),
     zidPublicKey: urExport.zidPublicKey,
+    ...(urExport.bonsaiPubkey ? { bonsaiPubkey: urExport.bonsaiPubkey } : {}),
   };
 }
 

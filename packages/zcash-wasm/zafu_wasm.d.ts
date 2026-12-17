@@ -301,6 +301,8 @@ export function address_from_ufvk_at_index(ufvk_str: string, index_hex: string):
  */
 export function apply_signature_contributions(pczt_hex: string, contributions_json: string): string;
 
+export function bonsai_address_from_pubkey(pubkey_hex: string, mainnet: boolean): any;
+
 /**
  * Seed-free general ironwood send builder (zigner, watch-only and, signed in the
  * worker by [`SpendKeys`], hot wallets): build the
@@ -371,6 +373,11 @@ export function build_merkle_paths(tree_state_hex: string, compact_blocks_json: 
  * the ironwood frontier from GetTreeState and cmxs from ironwood bundles.
  */
 export function build_merkle_paths_ironwood(tree_state_hex: string, compact_blocks_json: string, note_positions_json: string, anchor_height: number): any;
+
+/**
+ * JS-facing unsigned v7 NU8 PQ transparent -> Ironwood shielding PCZT v3 builder (for Zigner).
+ */
+export function build_pq_shielding_pczt(bonsai_pubkey_hex: string, utxos_json: string, recipient_address: string, target_height: number, expected_branch_id: number, mainnet: boolean, memo_hex?: string | null): any;
 
 /**
  * JS-facing v7 NU8 PQ transparent -> Ironwood shielded transaction builder.
@@ -488,6 +495,8 @@ export function build_unsigned_transparent_transaction(utxos_json: string, pubke
  * `{anchor_hex, end_frontier_hex, entries: [{position, witness_hex, path: [{hash}]}]}`.
  */
 export function build_witnesses_and_paths(tree_state_hex: string, compact_blocks_json: string, note_positions_json: string): any;
+
+export function combine_and_extract_v7_pczt(retained_hex: string, signed_hex: string): string;
 
 /**
  * Ironwood (NU6.3 / v6) sibling of `complete_orchard_pczt`: inject the
@@ -1140,11 +1149,13 @@ export interface InitOutput {
     readonly address_from_ufvk: (a: number, b: number, c: number) => [number, number, number, number];
     readonly address_from_ufvk_at_index: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly apply_signature_contributions: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly bonsai_address_from_pubkey: (a: number, b: number, c: number) => [number, number, number];
     readonly build_ironwood_send_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number, number];
     readonly build_ironwood_send_pczt_multi: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number, number];
     readonly build_ironwood_to_pq_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_merkle_paths: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly build_merkle_paths_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly build_pq_shielding_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number, number];
     readonly build_pq_shielding_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number];
     readonly build_turnstile_migration_pczt: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_unsigned_pczt: (a: number, b: number, c: any, d: number, e: number, f: bigint, g: bigint, h: number, i: number, j: any, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
@@ -1153,6 +1164,7 @@ export interface InitOutput {
     readonly build_unsigned_transaction: (a: number, b: number, c: any, d: number, e: number, f: bigint, g: bigint, h: number, i: number, j: any, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number, number];
     readonly build_unsigned_transparent_transaction: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number, number];
     readonly build_witnesses_and_paths: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly combine_and_extract_v7_pczt: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly complete_ironwood_pczt: (a: number, b: number, c: any, d: any) => [number, number, number, number];
     readonly complete_orchard_pczt: (a: number, b: number, c: any, d: any) => [number, number, number, number];
     readonly complete_shielding_pczt: (a: number, b: number, c: number, d: number) => [number, number, number, number];

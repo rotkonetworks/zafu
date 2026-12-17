@@ -90,10 +90,17 @@ export interface ShieldTransparentProps {
   /** hot wallet (mnemonic vault) - enables one-tap shield */
   hasMnemonic?: boolean;
   /** watch-only wallet record - enables the zigner QR flow */
-  watchOnly?: { label: string; mainnet: boolean; orchardFvk?: string; ufvk?: string; id?: string };
+  watchOnly?: {
+    label: string;
+    mainnet: boolean;
+    orchardFvk?: string;
+    ufvk?: string;
+    id?: string;
+    bonsaiPubkey?: string;
+  };
   /** the pocket's t-addresses; position is the derivation index the worker signs with */
   tAddresses: string[];
-  /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot wallets only */
+  /** NU8 Bonsai PQ transparent address (`tu1...` / `tutest1...`), hot and Zigner wallets */
   pqAddress?: string;
   /** how many of them hold funds right now (each swap has its own address) */
   funded?: number;
@@ -116,8 +123,8 @@ export const ShieldTransparent = ({
   const storeId = useStore(activeZcashStoreId);
   const keyRing = useStore(keyRingSelector);
   const { requestAuth, PasswordModal } = usePasswordGate();
-  const hotShieldAddresses = pqAddress ? [...tAddresses, pqAddress] : tAddresses;
-  const { last, shielded } = useTransparentBalance(hotShieldAddresses);
+  const allShieldAddresses = pqAddress ? [...tAddresses, pqAddress] : tAddresses;
+  const { last, shielded } = useTransparentBalance(allShieldAddresses);
   const backend = useStore(selectZcashBackend);
   // what went out: the sheet keeps showing it once the coins leave the figures
   const [moved, setMoved] = useState<{ zat: bigint; funded?: number; feeZat?: bigint }>();
@@ -233,7 +240,7 @@ export const ShieldTransparent = ({
         storeId ?? selectedKeyInfo.id,
         vault,
         zidecarUrl,
-        hotShieldAddresses,
+        allShieldAddresses,
         isMainnet,
         key,
       );
@@ -253,7 +260,7 @@ export const ShieldTransparent = ({
     keyRing,
     shielding,
     transparentZat,
-    hotShieldAddresses,
+    allShieldAddresses,
     isMainnet,
     zidecarUrl,
     requestAuth,
@@ -276,7 +283,8 @@ export const ShieldTransparent = ({
       await spawnNetworkWorker('zcash');
       // one transaction per address, one signature each: shielded together they
       // would tell everyone the addresses are one wallet
-      const coins = last?.utxos ?? (await utxosEach(zcashClient(zidecarUrl, backend), tAddresses));
+      const coins =
+        last?.utxos ?? (await utxosEach(zcashClient(zidecarUrl, backend), allShieldAddresses));
       const order = fundedFirst(coins);
       if (!order.length) {
         throw new Error('no transparent UTXOs to shield');
@@ -295,6 +303,7 @@ export const ShieldTransparent = ({
           key,
           true,
           [address],
+          watchOnly.bonsaiPubkey,
         );
         if (!result.zigner) {
           throw new Error('the shielding build came back without a zigner request');
@@ -314,7 +323,7 @@ export const ShieldTransparent = ({
             : 'shield into ironwood',
         );
         setZignerStep('broadcasting');
-        const { txHex } = await extractSignedPcztTxInWorker(signed);
+        const { txHex } = await extractSignedPcztTxInWorker(signed, result.retainedPcztHex);
         const sent = await broadcastSignedTxInWorker(selectedKeyInfo.id, zidecarUrl, txHex);
         setZignerTxid(sent.txid);
         shieldWentOut(zat);
@@ -331,7 +340,17 @@ export const ShieldTransparent = ({
       setZignerError(err instanceof Error ? err.message : String(err));
       setZignerStep('error');
     }
-  }, [watchOnly, selectedKeyInfo, tAddresses, isMainnet, zidecarUrl, round, last, backend]);
+  }, [
+    watchOnly,
+    selectedKeyInfo,
+    tAddresses,
+    allShieldAddresses,
+    isMainnet,
+    zidecarUrl,
+    round,
+    last,
+    backend,
+  ]);
 
   const ledger = useLedgerShield({
     onShielded: () => shieldWentOut(transparentZat),
