@@ -1590,6 +1590,7 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
                 every note in the pool minus the ZIP-317 fee that transaction pays */}
               <AmountField
                 value={amount}
+                decimals={8}
                 onChange={v => {
                   filledByRequest.current.amount = false;
                   setAmount(v);

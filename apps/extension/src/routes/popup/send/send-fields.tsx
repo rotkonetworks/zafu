@@ -286,6 +286,28 @@ export const ToField = ({
   </div>
 );
 
+const PARTIAL_DECIMAL_RE = /^\d*(?:\.\d*)?$/;
+
+/**
+ * Accept only a valid non-negative partial decimal (`""`, `"12"`, `"12."`, `".5"`, `"12.34"`),
+ * optionally bounded to `decimals` fractional digits. Returns `undefined` for anything else
+ * (letters, signs, scientific notation, commas, internal spaces, extra dots) so callers keep
+ * the previous value instead of silently altering or zeroing a pasted string.
+ */
+export const parseDecimalInput = (raw: string, decimals?: number): string | undefined => {
+  const s = raw.trim();
+  if (!PARTIAL_DECIMAL_RE.test(s)) {
+    return undefined;
+  }
+  if (decimals !== undefined) {
+    const dot = s.indexOf('.');
+    if (dot !== -1 && (decimals === 0 || s.length - dot - 1 > decimals)) {
+      return undefined;
+    }
+  }
+  return s;
+};
+
 /**
  * The big amount: display-size digits, the unit, and max. With `onUnit` the
  * unit is the asset picker (penumbra, cosmos), otherwise a plain label.
@@ -295,6 +317,7 @@ export const AmountField = ({
   label = 'amount',
   value,
   onChange,
+  decimals,
   unit,
   onUnit,
   available,
@@ -311,6 +334,8 @@ export const AmountField = ({
   label?: string;
   value: string;
   onChange: (v: string) => void;
+  /** optional fractional digit cap matching the asset exponent */
+  decimals?: number;
   unit: string;
   onUnit?: () => void;
   /** spendable, shown at the label's right; omitted until it is known */
@@ -340,10 +365,17 @@ export const AmountField = ({
     <div className='relative'>
       <Input
         id={id}
+        type='text'
         inputMode='decimal'
+        pattern='[0-9]*\.?[0-9]*'
         placeholder='0'
         value={value}
-        onChange={e => onChange(e.target.value)}
+        onChange={e => {
+          const next = parseDecimalInput(e.target.value, decimals);
+          if (next !== undefined) {
+            onChange(next);
+          }
+        }}
         variant={warn ? 'warn' : 'default'}
         disabled={disabled}
         readOnly={readOnly}

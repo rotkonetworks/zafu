@@ -44,19 +44,31 @@ const openFrom = (params: URLSearchParams): Open => {
 /** one ibc chain: on or off, and the nodes it reads from */
 const ChainSheet = ({ id, onClose }: { id: Chain; onClose: () => void }) => {
   const on = useStore(s => selectEnabledNetworks(s).includes(id));
+  const [draftOn, setDraftOn] = useState(on);
   const disable = useDisableNetwork();
   const enable = useEnableNetwork();
   const gone = getCosmosChain(id).deprecation;
   const { explainProps, sheet } = useExplain();
+  const changed = draftOn !== on;
   return (
-    <RpcPoolSheet chainId={id} open onOpenChange={o => !o && onClose()}>
+    <RpcPoolSheet
+      chainId={id}
+      open
+      onOpenChange={o => !o && onClose()}
+      pending={changed}
+      onCommit={async () => {
+        if (changed) {
+          await (draftOn ? enable(id) : disable(id));
+        }
+      }}
+    >
       {gone && <StatusSlot tone='warn'>please move funds out by {gone.moveOutBy}</StatusSlot>}
       <RowGroup className='shrink-0'>
         <Row
           type='toggle'
           label={`use ${chainName(id)}`}
-          checked={on}
-          onChange={v => void (v ? enable(id) : disable(id))}
+          checked={draftOn}
+          onChange={setDraftOn}
           {...explainProps('network.ibcChainToggle')}
         />
       </RowGroup>

@@ -24,10 +24,12 @@ import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Segmented } from '@repo/ui/components/ui/segmented';
 import { Button } from '@repo/ui/components/ui/button';
+import { Sheet } from '@repo/ui/components/ui/sheet';
 import { Sensitive } from '../../components/sensitive';
 import { ShieldTransparent } from '../../components/zcash/shield-transparent';
 import { useStore } from '../../state';
 import { selectEffectiveKeyInfo } from '../../state/keyring';
+import { messagesSelector } from '../../state/messages';
 import {
   selectActiveZcashWallet,
   selectZcashIsMainnet,
@@ -148,14 +150,18 @@ function usePoolNotes(walletId: string | undefined): {
 
 const useUnit = () => useStore(selectZcashUnit);
 
-/** single note row: value, height, spent/unspent, change flag. */
-function NoteRow({ note }: { note: DecryptedNoteWithTxid }) {
+/** single note row: value, height, spent/unspent, change flag; press to read its memo. */
+function NoteRow({ note, onOpen }: { note: DecryptedNoteWithTxid; onOpen: () => void }) {
   const unit = useUnit();
   const spent = isSpent(note);
   const change = note.is_change === true;
 
   return (
-    <div className='flex items-center gap-3 border border-border-soft bg-elev-1 p-3'>
+    <button
+      type='button'
+      onClick={onOpen}
+      className='flex w-full items-center gap-3 border border-border-soft bg-elev-1 p-3 text-left transition-colors hover:bg-elev-2'
+    >
       <div
         className={cn(
           'flex h-9 w-9 shrink-0 items-center justify-center',
@@ -197,7 +203,8 @@ function NoteRow({ note }: { note: DecryptedNoteWithTxid }) {
           )}
         </div>
       </div>
-    </div>
+      <span className='i-ph-caret-right size-3.5 shrink-0 text-fg-dim' aria-hidden='true' />
+    </button>
   );
 }
 
@@ -477,65 +484,90 @@ const ShieldedSection = ({
   refetch: () => void;
   emptyCopy: string;
   filter: PoolFilter;
-}) => (
-  <>
-    <div className='flex items-center justify-between gap-2'>
-      <PoolHeader label={label} notes={active} />
-      <button
-        type='button'
-        onClick={refetch}
-        disabled={loading}
-        className='shrink-0 p-1.5 text-fg-muted transition-colors hover:bg-elev-1 hover:text-fg-high disabled:opacity-50'
-        title='refresh'
-      >
-        <span className={cn('i-ph-arrows-clockwise h-4 w-4', loading && 'animate-spin')} />
-      </button>
-    </div>
+}) => {
+  const messages = useStore(messagesSelector);
+  const memoByTxId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of messages.getByNetwork('zcash')) {
+      if (m.content) {
+        map.set(m.txId, m.content);
+      }
+    }
+    return map;
+  }, [messages]);
+  const [openNote, setOpenNote] = useState<DecryptedNoteWithTxid | null>(null);
+  const openMemo = openNote ? memoByTxId.get(openNote.txid) : undefined;
 
-    <div className='flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto'>
-      {loading && active.length === 0 ? (
-        // skeleton of note-row geometry - same rhythm as real rows, no spinner
-        <div className='flex flex-col gap-2 animate-pulse'>
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className='flex items-center gap-3 bg-elev-1 p-3'>
-              <div className='h-9 w-9 shrink-0 bg-elev-2/60' />
-              <div className='flex-1 space-y-1.5'>
-                <div className='h-3 w-1/2 bg-elev-2/60' />
-                <div className='h-2 w-1/3 bg-elev-2/40' />
+  return (
+    <>
+      <div className='flex items-center justify-between gap-2'>
+        <PoolHeader label={label} notes={active} />
+        <button
+          type='button'
+          onClick={refetch}
+          disabled={loading}
+          className='shrink-0 p-1.5 text-fg-muted transition-colors hover:bg-elev-1 hover:text-fg-high disabled:opacity-50'
+          title='refresh'
+        >
+          <span className={cn('i-ph-arrows-clockwise h-4 w-4', loading && 'animate-spin')} />
+        </button>
+      </div>
+
+      <div className='flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto'>
+        {loading && active.length === 0 ? (
+          // skeleton of note-row geometry - same rhythm as real rows, no spinner
+          <div className='flex flex-col gap-2 animate-pulse'>
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className='flex items-center gap-3 bg-elev-1 p-3'>
+                <div className='h-9 w-9 shrink-0 bg-elev-2/60' />
+                <div className='flex-1 space-y-1.5'>
+                  <div className='h-3 w-1/2 bg-elev-2/60' />
+                  <div className='h-2 w-1/3 bg-elev-2/40' />
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : error ? (
-        <div className='flex flex-col items-center justify-center gap-3 py-12 text-center'>
-          <p className='text-sm text-red-400'>notes didn't load · please try again</p>
-          <button
-            type='button'
-            onClick={refetch}
-            className='text-xs text-zigner-gold hover:underline'
-          >
-            try again
-          </button>
-        </div>
-      ) : active.length === 0 ? (
-        <div className='flex flex-col items-center justify-center gap-3 py-12 text-center'>
-          <div className='bg-primary/10 p-4'>
-            <span
-              className={cn(
-                'h-8 w-8 text-zigner-gold',
-                filter === 'ironwood' ? 'i-ph-shield-check' : 'i-ph-check',
-              )}
-            />
+            ))}
           </div>
-          <p className='text-sm text-fg-muted lowercase'>{emptyCopy}</p>
-        </div>
-      ) : (
-        active.map(note => (
-          <NoteRow key={`${note.txid}:${note.position}:${note.nullifier}`} note={note} />
-        ))
-      )}
-    </div>
-  </>
-);
+        ) : error ? (
+          <div className='flex flex-col items-center justify-center gap-3 py-12 text-center'>
+            <p className='text-sm text-red-400'>notes didn't load · please try again</p>
+            <button
+              type='button'
+              onClick={refetch}
+              className='text-xs text-zigner-gold hover:underline'
+            >
+              try again
+            </button>
+          </div>
+        ) : active.length === 0 ? (
+          <div className='flex flex-col items-center justify-center gap-3 py-12 text-center'>
+            <div className='bg-primary/10 p-4'>
+              <span
+                className={cn(
+                  'h-8 w-8 text-zigner-gold',
+                  filter === 'ironwood' ? 'i-ph-shield-check' : 'i-ph-check',
+                )}
+              />
+            </div>
+            <p className='text-sm text-fg-muted lowercase'>{emptyCopy}</p>
+          </div>
+        ) : (
+          active.map(note => (
+            <NoteRow
+              key={`${note.txid}:${note.position}:${note.nullifier}`}
+              note={note}
+              onOpen={() => setOpenNote(note)}
+            />
+          ))
+        )}
+      </div>
+
+      <Sheet open={openNote !== null} onOpenChange={o => !o && setOpenNote(null)} title='memo'>
+        <p className='text-xs text-fg-muted whitespace-pre-wrap break-words'>
+          {openMemo || 'no memo on this device'}
+        </p>
+      </Sheet>
+    </>
+  );
+};
 
 export default PoolNotesPage;
