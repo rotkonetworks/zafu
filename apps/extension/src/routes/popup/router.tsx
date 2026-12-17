@@ -126,6 +126,10 @@ export const popupRoutes: RouteObject[] = [
             ...screen('tools'),
           },
           {
+            path: PopupPath.CLOUD,
+            ...screen('cloud'),
+          },
+          {
             path: PopupPath.SETTINGS,
             ...screen('settings'),
             children: settingsRoutes,

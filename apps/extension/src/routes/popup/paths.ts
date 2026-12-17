@@ -77,6 +77,9 @@ export enum PopupPath {
   // Per-pool Zcash notes (orchard legacy vs ironwood); IRONWOOD_MIGRATION-gated
   POOL_NOTES = '/pool-notes',
 
+  // Rotko Cloud: deploy & control Confidential Zcash TEE agents and dedicated Zcash nodes
+  CLOUD = '/cloud',
+
   // zid contact picker (opened by external apps)
   CONTACT_PICKER = '/pick-contacts',
 

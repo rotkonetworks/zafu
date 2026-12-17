@@ -243,6 +243,7 @@ const NYM_CLASSES: {
     'near-swap',
     'hyperliquid',
     'unit',
+    'rotko-cloud',
     PEOPLE_RELAY,
     'contact-discovery',
     'multisig-relay',
@@ -703,6 +704,13 @@ export const DESTINATIONS: DestinationSpec[] = [
     gate: { kind: 'optional' },
     urls: () => ['https://validator.nymtech.net/api', 'wss://*:9001'],
     realm: 'nym',
+  },
+  {
+    id: 'rotko-cloud',
+    label: 'rotko cloud',
+    purpose: 'indexer',
+    gate: { kind: 'optional' },
+    urls: () => ['https://api.rotko.net'],
   },
   {
     id: 'license',

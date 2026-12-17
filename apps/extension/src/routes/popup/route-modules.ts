@@ -76,6 +76,7 @@ export const popupScreens = {
 
   // tab pages and flows
   tools: () => import('./tools').then(m => m.ToolsPage),
+  cloud: () => import('./cloud').then(m => m.CloudPage),
   stake: () => import('./stake').then(m => m.StakePage),
   swap: () => import('./swap').then(m => m.SwapPage),
   vote: () => import('./vote').then(m => m.VotePage),
