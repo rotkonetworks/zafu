@@ -606,6 +606,7 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
     to,
     mainnet,
     kind === 'ledger-transparent' || kind === 'hot' || kind === 'zigner',
+    kind === 'hot' || kind === 'zigner',
   );
   const toValid = !!to && !toRefusal;
   // another chain's address is paid through a swap: the form becomes "pay", the

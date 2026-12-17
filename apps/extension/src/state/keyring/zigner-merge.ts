@@ -90,6 +90,7 @@ export async function mergeZignerCapabilities(
     publicKey: incoming.publicKey ?? existingData.publicKey,
     cosmosAddresses: incoming.cosmosAddresses ?? existingData.cosmosAddresses,
     zidPublicKey: incoming.zidPublicKey ?? existingData.zidPublicKey,
+    bonsaiPubkey: incoming.bonsaiPubkey ?? existingData.bonsaiPubkey,
     // a signer beats a bare viewing key, never the reverse
     coldSignerType:
       existingData.coldSignerType === 'viewing-key'
@@ -132,12 +133,36 @@ export async function mergeZignerCapabilities(
   // presence first keeps this dedup-safe (createZignerWalletEntries appends
   // unconditionally, so calling it for a network that already has an entry
   // would duplicate it).
-  const zcashWalletsList = ((await local.get('zcashWallets')) ?? []) as { vaultId?: string }[];
+  const zcashWalletsList = ((await local.get('zcashWallets')) ?? []) as {
+    vaultId?: string;
+    accountIndex?: number;
+    bonsaiPubkey?: string;
+  }[];
   const penumbraWalletsList = ((await local.get('penumbraWallets')) ?? []) as {
     vaultId?: string;
   }[];
   const hasZcashEntry = zcashWalletsList.some(w => w.vaultId === existing.id);
   const hasPenumbraEntry = penumbraWalletsList.some(w => w.vaultId === existing.id);
+
+  // If the zcash entry already exists (e.g. re-scanning an updated Zigner that
+  // now exports a Bonsai PQ pubkey), backfill bonsaiPubkey in place.
+  if (hasZcashEntry && merged.bonsaiPubkey) {
+    let changed = false;
+    const patched = zcashWalletsList.map(w => {
+      if (
+        w.vaultId === existing.id &&
+        (w.accountIndex ?? 0) === merged.accountIndex &&
+        w.bonsaiPubkey !== merged.bonsaiPubkey
+      ) {
+        changed = true;
+        return { ...w, bonsaiPubkey: merged.bonsaiPubkey };
+      }
+      return w;
+    });
+    if (changed) {
+      await local.set('zcashWallets', patched as never);
+    }
+  }
 
   const needsEntry = new Set<string>(newlyAddedNetworks);
   if (mergedNetworks.includes('zcash') && merged.viewingKey && !hasZcashEntry) {

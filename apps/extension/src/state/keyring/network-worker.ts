@@ -1807,6 +1807,8 @@ export const completeTurnstileMigrationInWorker = async (
 export interface ShieldUnsignedResult {
   sighashes: string[];
   unsignedTxHex: string;
+  /** proven PCZT v3 retained by the host for PQ cold shielding combine+extract */
+  retainedPcztHex?: string;
   summary: string;
   fee: string;
   addressIndices: number[];
@@ -1839,6 +1841,8 @@ export const buildUnsignedShieldInWorker = async (
   zigner = false,
   /** shield only the coins on these addresses; position in `tAddresses` still signs */
   only?: string[],
+  /** 40-byte hex Bonsai PQ transparent pubkey (for Zigner PQ shielding) */
+  bonsaiPubkey?: string,
 ): Promise<ShieldUnsignedResult> => {
   return callWorker(
     network,
@@ -1852,6 +1856,7 @@ export const buildUnsignedShieldInWorker = async (
       cancelKey,
       zigner,
       only,
+      ...(bonsaiPubkey ? { bonsaiPubkey } : {}),
     },
     walletId,
   );
@@ -1860,8 +1865,13 @@ export const buildUnsignedShieldInWorker = async (
 /** a signed PCZT's broadcast-ready tx and its (display-order) txid; no network */
 export const extractSignedPcztTxInWorker = (
   signedPcztHex: string,
+  /** proven PCZT v3 retained from buildUnsignedShieldInWorker for PQ cold shielding */
+  retainedPcztHex?: string,
 ): Promise<{ txHex: string; txid: string }> =>
-  callWorker('zcash', 'pczt-extract-tx', { signedPcztHex });
+  callWorker('zcash', 'pczt-extract-tx', {
+    signedPcztHex,
+    ...(retainedPcztHex ? { retainedPcztHex } : {}),
+  });
 
 /** broadcast an extracted signed tx with the cold-send bookkeeping for
  *  `coldSendId`; "broadcast failed (code)" is a node rejection, any other

@@ -82,13 +82,21 @@ function cborText(s: string): number[] {
   return [...cborLenPrefix(0x60, bytes.length), ...bytes];
 }
 
-/** a `zcash-accounts` CBOR map: {1: seed_fingerprint(16), 2: [{1: ufvk, 2: 0, 3: name[, 4: zid]}]} */
-function zcashAccountsCbor(opts: { ufvk: string; name: string; zidHex?: string }): Uint8Array {
+/** a `zcash-accounts` CBOR map: {1: seed_fingerprint(16), 2: [{1: ufvk, 2: 0, 3: name[, 4: zid][, 5: bonsai_pk]}]} */
+function zcashAccountsCbor(opts: {
+  ufvk: string;
+  name: string;
+  zidHex?: string;
+  bonsaiPubkeyHex?: string;
+}): Uint8Array {
   const zidField = opts.zidHex
     ? [...cborUint(4), ...cborBytes(Array.from(Buffer.from(opts.zidHex, 'hex')))]
     : [];
+  const bonsaiField = opts.bonsaiPubkeyHex
+    ? [...cborUint(5), ...cborBytes(Array.from(Buffer.from(opts.bonsaiPubkeyHex, 'hex')))]
+    : [];
   const account = [
-    0xa0 | (3 + (opts.zidHex ? 1 : 0)), // map(3 or 4)
+    0xa0 | (3 + (opts.zidHex ? 1 : 0) + (opts.bonsaiPubkeyHex ? 1 : 0)), // map(3..5)
     ...cborUint(1),
     ...cborText(opts.ufvk),
     ...cborUint(2),
@@ -96,6 +104,7 @@ function zcashAccountsCbor(opts: { ufvk: string; name: string; zidHex?: string }
     ...cborUint(3),
     ...cborText(opts.name),
     ...zidField,
+    ...bonsaiField,
   ];
   const bytes = [
     0xa2, // map(2)
@@ -234,6 +243,23 @@ describe('parseConnectCodeBytes (keystone / multi-frame path)', () => {
     }
     expect(result.device).toBe('zigner');
     expect(result.zidPublicKey).toBe('ab'.repeat(32));
+  });
+
+  it('parses optional 40-byte bonsai pubkey (CBOR key 5) and threads it into buildZignerImport', () => {
+    const bonsaiHex = '42'.repeat(40);
+    const cbor = zcashAccountsCbor({
+      ufvk: REAL_UFVK,
+      name: 'zigner zcash',
+      zidHex: 'ab'.repeat(32),
+      bonsaiPubkeyHex: bonsaiHex,
+    });
+    const result = parseConnectCodeBytes(cbor);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.network !== 'zcash') {
+      return;
+    }
+    expect(result.bonsaiPubkey).toBe(bonsaiHex);
+    expect(buildZignerImport(result).bonsaiPubkey).toBe(bonsaiHex);
   });
 
   it('refuses malformed cbor', () => {

@@ -47,6 +47,7 @@ export interface ZcashWalletImportLike {
   ufvk?: string;
   accountIndex: number;
   zidPublicKey?: string;
+  bonsaiPubkey?: string;
   coldSignerType?: 'zigner' | 'keystone' | 'viewing-key';
 }
 
@@ -94,6 +95,9 @@ export function pendingZignerAdds(opts: {
         accountIndex: opts.zcashWalletImport.accountIndex,
         deviceId,
         zidPublicKey: opts.zcashWalletImport.zidPublicKey,
+        ...(opts.zcashWalletImport.bonsaiPubkey
+          ? { bonsaiPubkey: opts.zcashWalletImport.bonsaiPubkey }
+          : {}),
         coldSignerType: kind,
       },
     });

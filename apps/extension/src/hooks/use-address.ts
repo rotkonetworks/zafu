@@ -24,7 +24,10 @@ import {
 import { activeAccountIndex } from '../state/pockets';
 import { getNetworkConfig, isIbcNetwork } from '../state/keyring/network-types';
 import { spawnNetworkWorker, deriveAddressInWorker } from '../state/keyring/network-worker';
-import { fixOrchardAddress } from '@repo/wallet/networks/zcash/unified-address';
+import {
+  encodeBonsaiUnifiedAddress,
+  fixOrchardAddress,
+} from '@repo/wallet/networks/zcash/unified-address';
 import { createZafuWasmMemory } from '../config/zafu-wasm-memory';
 import { SHIELDED_DIVERSIFIER_KEY, readShieldedDiversifier } from '../state/shielded-receive-index';
 
@@ -97,6 +100,22 @@ export async function deriveZcashPqTransparent(
     ): { address: string };
   };
   return zcashWasm.derive_bonsai_address(mnemonic, account, mainnet).address;
+}
+
+/** derive NU8 post-quantum transparent (tu1 / tutest1) address from a 40-byte hex Bonsai pubkey */
+export function deriveZcashPqTransparentFromPubkey(
+  bonsaiPubkeyHex: string,
+  mainnet = true,
+): string | undefined {
+  const clean = bonsaiPubkeyHex.trim().toLowerCase();
+  if (!/^[0-9a-f]{80}$/.test(clean)) {
+    return undefined;
+  }
+  const bytes = new Uint8Array(40);
+  for (let i = 0; i < 40; i++) {
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return encodeBonsaiUnifiedAddress(bytes, mainnet ? 'main' : 'test');
 }
 
 /** load zcash wasm module from extension root (cached after first init) */

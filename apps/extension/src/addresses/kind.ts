@@ -329,6 +329,7 @@ export const zcashPayRefusal = (
   raw: string,
   mainnet: boolean,
   fromTransparent: boolean,
+  pqSupported = true,
 ): string | undefined => {
   const a = zcashAddressOf(raw);
   if (!a) {
@@ -341,6 +342,9 @@ export const zcashPayRefusal = (
   }
   if (a.pool === 'tex' && !fromTransparent) {
     return 'a tex address takes public zec only · please ask for a u1 or t1 address';
+  }
+  if (a.pq && !pqSupported) {
+    return "sending to a post-quantum transparent address isn't supported on this device yet";
   }
   return undefined;
 };

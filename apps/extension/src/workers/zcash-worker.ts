@@ -495,6 +495,7 @@ interface WasmModule extends DepositWasm, FinalizeWasm, DoorPakeWasm {
     memo_hex?: string | null,
   ): unknown;
   extract_signed_tx_from_pczt(pczt_hex: string): string;
+  combine_and_extract_v7_pczt(retained_pczt_hex: string, signed_pczt_hex: string): string;
   apply_signature_contributions: (pcztHex: string, contributionsJson: string) => string;
   complete_orchard_pczt(
     pczt_hex: string,
@@ -690,6 +691,9 @@ const fragOf = (fragmentSize?: number) =>
  * The zigner module request for a shielded PCZT: compact (tx_type 0x05,
  * signatures-only answer) while COMPACT_SIGN_REQUEST is on, else full.
  */
+const isPcztV3Hex = (hex: string): boolean =>
+  hex.trim().toLowerCase().startsWith('50435a5403000000');
+
 const zignerShieldedRequest = (wasm: WasmModule, pcztHex: string, fragmentSize?: number) =>
   zignerSignRequest(wasm, pcztHex, {
     compact: COMPACT_SIGN_REQUEST,
@@ -5631,12 +5635,13 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         const sendState = await loadState(walletId);
         const amountZat = BigInt(sendPayload.amount);
 
-        if (isPqTransparentAddress(sendPayload.recipient)) {
-          throw new Error('post-quantum transparent sends require a hot wallet for now');
+        const isPqTransparent = isPqTransparentAddress(sendPayload.recipient);
+        if (isPqTransparent && !sendPayload.zigner) {
+          throw new Error('post-quantum transparent sends require a hot wallet or zigner');
         }
-        const isTransparent = isTransparentRecipient(sendPayload.recipient);
+        const isTransparent = isTransparentRecipient(sendPayload.recipient) || isPqTransparent;
         const nZOutputs = isTransparent ? 0 : 1;
-        const nTOutputs = isTransparent ? 1 : 0;
+        const nTOutputs = isPqTransparent ? 2 : isTransparent ? 1 : 0;
 
         emitProgress('selecting notes', `${sendState.notes.length} notes available`);
 
@@ -5760,6 +5765,11 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           );
           if (iwRefusal) {
             throw new Error(iwRefusal);
+          }
+          if (isPqTransparent && iwReportedBranchHex !== NU8_BRANCH_HEX) {
+            throw new Error(
+              'post-quantum transparent sends require nu8 · this node is not on nu8 yet',
+            );
           }
           emitProgress('NU6.3 active', `branch id 0x${iwReportedBranchHex}`);
 
@@ -6051,30 +6061,54 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
 
         // The signer hands back a whole PCZT here, so it could be any
         // transaction its key can sign; zafu is its only way online. Only the
-        // one that was reviewed goes out: same ZIP-244 sighash as the unsigned
-        // build (signatures do not change it, every effect does).
-        if (!completePayload.unsignedPcztHex || !completePayload.ufvk) {
-          throw new Error('nothing to check the signed transaction against · nothing was sent');
-        }
-        const sighashOf = (pcztHex: string) =>
-          (
-            JSON.parse(wasmModule!.frost_inspect_pczt_outputs(pcztHex, completePayload.ufvk!)) as {
-              computed_sighash_hex: string;
+        // one that was reviewed goes out.
+        let txHex: string;
+        if (isPcztV3Hex(completePayload.signedPcztHex)) {
+          if (!completePayload.unsignedPcztHex) {
+            throw new Error('nothing to check the signed transaction against · nothing was sent');
+          }
+          // PCZT v3 combine cryptographically checks EffectsMismatch against
+          // the retained proven PCZT, merges signatures, finalizes, and
+          // extracts the v7 tx.
+          try {
+            txHex = wasmModule.combine_and_extract_v7_pczt(
+              completePayload.unsignedPcztHex,
+              completePayload.signedPcztHex,
+            );
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (/EffectsMismatch/i.test(msg)) {
+              throw new Error(
+                'the signer answered with a different transaction than the one you reviewed · nothing was sent',
+              );
             }
-          ).computed_sighash_hex.toLowerCase();
-        if (
-          sighashOf(completePayload.signedPcztHex) !== sighashOf(completePayload.unsignedPcztHex)
-        ) {
-          throw new Error(
-            'the signer answered with a different transaction than the one you reviewed · nothing was sent',
-          );
-        }
+            throw e;
+          }
+        } else {
+          if (!completePayload.unsignedPcztHex || !completePayload.ufvk) {
+            throw new Error('nothing to check the signed transaction against · nothing was sent');
+          }
+          const sighashOf = (pcztHex: string) =>
+            (
+              JSON.parse(
+                wasmModule!.frost_inspect_pczt_outputs(pcztHex, completePayload.ufvk!),
+              ) as {
+                computed_sighash_hex: string;
+              }
+            ).computed_sighash_hex.toLowerCase();
+          if (
+            sighashOf(completePayload.signedPcztHex) !== sighashOf(completePayload.unsignedPcztHex)
+          ) {
+            throw new Error(
+              'the signer answered with a different transaction than the one you reviewed · nothing was sent',
+            );
+          }
 
-        // TransactionExtractor reconstructs the canonical v5 tx - collects all
-        // spend auth sigs from the signed PCZT, validates the proof, and emits
-        // a broadcast-ready transaction. No manual offset-patching as in the
-        // legacy `complete_transaction` path.
-        const txHex = wasmModule.extract_signed_tx_from_pczt(completePayload.signedPcztHex);
+          // TransactionExtractor reconstructs the canonical v5/v6 tx - collects
+          // all spend auth sigs from the signed PCZT, validates the proof, and
+          // emits a broadcast-ready transaction.
+          txHex = wasmModule.extract_signed_tx_from_pczt(completePayload.signedPcztHex);
+        }
         const txData = hexDecode(txHex);
 
         const completeClient = makeZcashClient(completePayload.serverUrl);
@@ -7186,6 +7220,8 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           zigner?: boolean;
           /** shield only these addresses' coins; position in `tAddresses` still signs */
           only?: string[];
+          /** 40-byte hex Bonsai PQ transparent pubkey (for Zigner PQ shielding) */
+          bonsaiPubkey?: string;
         };
         const build = builds.begin(shieldUnsignedPayload.cancelKey);
         const progress = buildProgress(walletId);
@@ -7193,7 +7229,7 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         const shieldUClient = makeZcashClient(shieldUnsignedPayload.serverUrl);
         progress('fetching chain tip');
         const shieldUTip = await build.race(shieldUClient.getTip());
-        // live consensus branch id for the ZIP-244 sighash + v5 header (NU6.3-safe)
+        // live consensus branch id for the ZIP-244 sighash + v5/v6/v7 header (NU8-safe)
         const shieldUBranchIdHex = await build.race(fetchBranchIdHex(shieldUClient));
         const shieldUAll = await build.race(
           utxosEach(shieldUClient, shieldUnsignedPayload.only ?? shieldUnsignedPayload.tAddresses),
@@ -7210,7 +7246,7 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           throw new Error('no transparent UTXOs to shield');
         }
 
-        // orchard recipient from watch-only wallet
+        // orchard/ironwood recipient from watch-only wallet
         const shieldUWatch = wasmModule.WatchOnlyWallet.from_ufvk(shieldUnsignedPayload.ufvk);
         let shieldURecipient: string;
         try {
@@ -7220,88 +7256,150 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         }
         shieldURecipient = fixOrchardAddress(shieldURecipient, shieldUnsignedPayload.mainnet);
 
-        // for simplicity, shield all UTXOs in a single tx
-        const shieldUTotal = shieldUUtxos.reduce((sum, u) => sum + u.valueZat, 0n);
-        const shieldUFee = shieldFeeZat(shieldUUtxos.length);
-        if (shieldUTotal <= shieldUFee) {
-          throw new Error('UTXOs too small to cover fee');
+        const shieldHasPq = shieldUUtxos.some(u => isPqTransparentAddress(u.address));
+        const shieldHasLegacy = shieldUUtxos.some(u => !isPqTransparentAddress(u.address));
+        if (shieldHasPq && shieldHasLegacy) {
+          throw new Error('cannot mix post-quantum and legacy transparent inputs in one shield');
         }
-        const shieldUAmount = shieldUTotal - shieldUFee;
 
-        // collect address indices in UTXO order
-        const shieldUAddrIndices = shieldUUtxos.map(tIndexOf(shieldUnsignedPayload.tAddresses));
-
-        const shieldUUtxosJson = JSON.stringify(
-          shieldUUtxos.map(u => ({
-            txid: hexEncode(u.txid),
-            vout: u.outputIndex,
-            value: Number(u.valueZat),
-            script: hexEncode(u.script),
-          })),
-        );
-
-        // Post-NU6.3 the orchard unsigned builder is fail-closed (shielding into
-        // orchard would strand the funds), so route cold shielding to the
-        // ironwood unsigned builder. It signs a single transparent pubkey's
-        // inputs, so a single-address-index shield only (the common case); a
-        // mixed-index shield fails closed rather than mis-sign.
+        const shieldUTotal = shieldUUtxos.reduce((sum, u) => sum + u.valueZat, 0n);
         const shieldUPostNu63 =
           shieldUTip.height >= nu63ActivationHeight(shieldUnsignedPayload.mainnet);
-        let shieldUResult: string;
+
+        let shieldUFee: bigint;
+        let shieldUAddrIndices: number[];
+        let shieldUResult: unknown;
         let shieldUPubkeyHex: string | undefined;
-        if (shieldUPostNu63) {
-          const shieldUIdxSet = new Set(shieldUAddrIndices);
-          if (shieldUIdxSet.size > 1) {
+        let shieldURetainedPcztHex: string | undefined;
+
+        if (shieldHasPq) {
+          if (!shieldUnsignedPayload.zigner) {
+            throw new Error('post-quantum cold shielding is only supported on zigner');
+          }
+          if (!shieldUnsignedPayload.bonsaiPubkey) {
             throw new Error(
-              'cold ironwood shielding supports one transparent address index per tx; ' +
-                'shield from a single address at a time',
+              'this wallet has no bonsai public key · please re-scan zigner to shield post-quantum funds',
             );
           }
-          const shieldUPubkey = wasmModule.transparent_pubkey_from_ufvk(
-            shieldUnsignedPayload.ufvk,
-            shieldUAddrIndices[0] ?? 0,
+          if (shieldUBranchIdHex !== NU8_BRANCH_HEX) {
+            throw new Error('post-quantum shielding requires nu8 · this node is not on nu8 yet');
+          }
+          shieldUFee = pqShieldFeeZat(shieldUUtxos.length);
+          if (shieldUTotal <= shieldUFee) {
+            throw new Error('UTXOs too small to cover fee');
+          }
+          shieldUAddrIndices = [];
+          const pqUtxosJson = JSON.stringify(
+            shieldUUtxos.map(u => ({
+              txid: hexEncode(u.txid),
+              vout: u.outputIndex,
+              value: u.valueZat.toString(),
+              address: u.address,
+            })),
           );
-          progress('building & proving transaction');
+          progress('building & proving transaction', `${shieldUUtxos.length} post-quantum inputs`);
           const proving = proveViaOffscreen({
-            fn: 'build_unsigned_shielding_ironwood',
+            fn: 'build_pq_shielding_pczt',
             args: [
-              shieldUUtxosJson,
-              shieldUPubkey,
+              shieldUnsignedPayload.bonsaiPubkey,
+              pqUtxosJson,
               shieldURecipient,
-              shieldUAmount.toString(),
-              shieldUFee.toString(),
               shieldUTip.height,
-              parseInt(shieldUBranchIdHex, 16), // expected_branch_id (numeric)
+              parseInt(shieldUBranchIdHex, 16),
               shieldUnsignedPayload.mainnet,
-              null, // memo_hex
-              shieldUnsignedPayload.ledgerOvk ? shieldUnsignedPayload.ufvk : null,
+              null,
             ],
           });
-          shieldUResult = (await build.race(proving)) as string;
-          shieldUPubkeyHex = shieldUPubkey;
+          shieldUResult = await build.race(proving);
         } else {
-          progress('building & proving transaction');
-          const proving = proveViaOffscreen({
-            fn: 'build_unsigned_shielding',
-            args: [
-              shieldUUtxosJson,
-              shieldURecipient,
-              shieldUAmount.toString(),
-              shieldUFee.toString(),
-              shieldUTip.height,
-              shieldUnsignedPayload.mainnet,
-              shieldUBranchIdHex,
-            ],
-          });
-          shieldUResult = (await build.race(proving)) as string;
+          // for simplicity, shield all UTXOs in a single tx
+          shieldUFee = shieldFeeZat(shieldUUtxos.length);
+          if (shieldUTotal <= shieldUFee) {
+            throw new Error('UTXOs too small to cover fee');
+          }
+          const shieldUAmount = shieldUTotal - shieldUFee;
+
+          // collect address indices in UTXO order
+          shieldUAddrIndices = shieldUUtxos.map(tIndexOf(shieldUnsignedPayload.tAddresses));
+
+          const shieldUUtxosJson = JSON.stringify(
+            shieldUUtxos.map(u => ({
+              txid: hexEncode(u.txid),
+              vout: u.outputIndex,
+              value: Number(u.valueZat),
+              script: hexEncode(u.script),
+            })),
+          );
+
+          // Post-NU6.3 the orchard unsigned builder is fail-closed (shielding into
+          // orchard would strand the funds), so route cold shielding to the
+          // ironwood unsigned builder. It signs a single transparent pubkey's
+          // inputs, so a single-address-index shield only (the common case); a
+          // mixed-index shield fails closed rather than mis-sign.
+          if (shieldUPostNu63) {
+            const shieldUIdxSet = new Set(shieldUAddrIndices);
+            if (shieldUIdxSet.size > 1) {
+              throw new Error(
+                'cold ironwood shielding supports one transparent address index per tx; ' +
+                  'shield from a single address at a time',
+              );
+            }
+            const shieldUPubkey = wasmModule.transparent_pubkey_from_ufvk(
+              shieldUnsignedPayload.ufvk,
+              shieldUAddrIndices[0] ?? 0,
+            );
+            progress('building & proving transaction');
+            const proving = proveViaOffscreen({
+              fn: 'build_unsigned_shielding_ironwood',
+              args: [
+                shieldUUtxosJson,
+                shieldUPubkey,
+                shieldURecipient,
+                shieldUAmount.toString(),
+                shieldUFee.toString(),
+                shieldUTip.height,
+                parseInt(shieldUBranchIdHex, 16), // expected_branch_id (numeric)
+                shieldUnsignedPayload.mainnet,
+                null, // memo_hex
+                shieldUnsignedPayload.ledgerOvk ? shieldUnsignedPayload.ufvk : null,
+              ],
+            });
+            shieldUResult = (await build.race(proving)) as string;
+            shieldUPubkeyHex = shieldUPubkey;
+          } else {
+            progress('building & proving transaction');
+            const proving = proveViaOffscreen({
+              fn: 'build_unsigned_shielding',
+              args: [
+                shieldUUtxosJson,
+                shieldURecipient,
+                shieldUAmount.toString(),
+                shieldUFee.toString(),
+                shieldUTip.height,
+                shieldUnsignedPayload.mainnet,
+                shieldUBranchIdHex,
+              ],
+            });
+            shieldUResult = (await build.race(proving)) as string;
+          }
         }
         progress('unsigned tx ready');
 
-        const shieldUParsed = JSON.parse(shieldUResult) as {
+        const shieldUParsed = (
+          typeof shieldUResult === 'string' ? JSON.parse(shieldUResult) : shieldUResult
+        ) as {
           sighashes: string[];
           unsigned_tx_hex: string;
+          retained_pczt_hex?: string;
+          fee_zat?: string;
           summary: string;
         };
+        if (shieldUParsed.retained_pczt_hex) {
+          shieldURetainedPcztHex = shieldUParsed.retained_pczt_hex;
+        }
+        if (shieldUParsed.fee_zat) {
+          shieldUFee = BigInt(shieldUParsed.fee_zat);
+        }
         // zigner signs the PCZT itself, never bare sighashes. Only the ironwood
         // builder returns a PCZT; the pre-NU6.3 orchard one is a raw tx.
         if (shieldUnsignedPayload.zigner && !shieldUPostNu63) {
@@ -7322,6 +7420,7 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           payload: {
             sighashes: shieldUParsed.sighashes,
             unsignedTxHex: shieldUParsed.unsigned_tx_hex,
+            ...(shieldURetainedPcztHex ? { retainedPcztHex: shieldURetainedPcztHex } : {}),
             summary: shieldUParsed.summary,
             fee: shieldUFee.toString(),
             addressIndices: shieldUAddrIndices,
@@ -7720,8 +7819,14 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         if (!wasmModule) {
           throw new Error('wasm not initialized');
         }
-        const { signedPcztHex: xPczt } = payload as { signedPcztHex: string };
-        const xTxHex = wasmModule.extract_signed_tx_from_pczt(xPczt);
+        const { signedPcztHex: xPczt, retainedPcztHex: xRetained } = payload as {
+          signedPcztHex: string;
+          retainedPcztHex?: string;
+        };
+        const xTxHex =
+          xRetained && isPcztV3Hex(xPczt)
+            ? wasmModule.combine_and_extract_v7_pczt(xRetained, xPczt)
+            : wasmModule.extract_signed_tx_from_pczt(xPczt);
         // compute_txid is wire order; report display order like resolveBroadcastTxid
         const xTxid = (wasmModule.compute_txid(xTxHex).match(/../g) ?? []).reverse().join('');
         workerSelf.postMessage({

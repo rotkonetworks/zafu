@@ -177,6 +177,34 @@ commitment_bundle_json, next_delegation_state_json }` (no `shares`) and
   `voting-wasm` `local_chain_e2e` ran these bindings against a local svoted
   v1.6.1-rc.5 (37 proposals, votes on 37 and 17, tally finalized).
 
+## 2026-12-17 (2) rebuild - Zigner NU8 V7 PQ PCZT v3 support
+
+- source repo: `rotkonetworks/zcli`, branch `feat/zigner-v7-pczt`, rev
+  `c956dc0` (PR #48, enabling `zakura-pczt` `v3` in `crates/zcash-wasm`).
+- why: adds ZIP 374 PCZT v3 construction, signature application, combination,
+  and extraction for Zigner NU8 V7 post-quantum sends (`Ironwood -> tu1/tutest1`)
+  and cold shielding (`tu1/tutest1 -> Ironwood`): `bonsai_address_from_pubkey`,
+  `build_pq_shielding_pczt`, `combine_and_extract_v7_pczt`, plus `is_pczt_v3`
+  dispatch in `build_ironwood_send_pczt`, `redact_pczt_compact`,
+  `apply_signature_contributions`, `pczt_has_ironwood_actions`, and
+  `extract_signed_tx_from_pczt`.
+- tests: `cargo +stable test --release -p zafu-wasm --lib` 118 passed, 0 failed
+  (1 ignored Speculos); `cargo +stable clippy -p zafu-wasm --lib` clean.
+- toolchain: nightly `rustc 1.102.0-nightly (5f4effd57 2026-11-13)`,
+  wasm-bindgen CLI 0.2.129, wasm-opt (binaryen) 130.
+- size: post `-Oz` 8,731,048 bytes.
+- sha256(zafu_wasm_bg.wasm) =
+  b3b391f1509e38d163ee6f65b715cf5d397bec1b4faa07cb2181e654901a3371
+- sha256(zafu_wasm.js) =
+  7c1a8964baa5f0942386bf9392c9ee38a933fffa9cd72f3c49f4ea7014d179f0
+- sha256(zafu_wasm.d.ts) =
+  5588492361383e1ff893fc39e852c0864c00715e3b7e1ce72b74c4414bf78b09
+- sha256(zafu_wasm_bg.wasm.d.ts) =
+  43904cd61ff9396df6cd77aa596b1766b345ccac3936600ccdf50dc8e02e5346
+- rayon snippet hash unchanged (`wasm-bindgen-rayon-38edf6e439f6d70d`); patched
+  `workerHelpers.js` (`wbgRayonBase`) verified in both `packages/zcash-wasm/`
+  and `apps/extension/public/zafu-wasm/`.
+
 ## 2026-12-17 rebuild - NU8 Bonsai post-quantum transparent pool (`v0.14.0`)
 
 - source repo: `rotkonetworks/zcli`, tag `v0.14.0`, branch `master`, rev

@@ -159,6 +159,8 @@ type LOCAL = {
     coldSignerType?: 'zigner' | 'keystone' | 'ledger' | 'viewing-key';
     /** `uview1...`: zigner, keystone and shielded Ledger imports */
     ufvk?: string;
+    /** 40-byte hex Bonsai PQ transparent pubkey exported by Zigner (NU8) */
+    bonsaiPubkey?: string;
   }[];
   activeZcashIndex?: number;
   zignerWallets?: {

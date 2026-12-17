@@ -374,6 +374,25 @@ async function executeBuild(req: ProveRequest): Promise<unknown> {
       );
       break;
 
+    case 'build_pq_shielding_pczt':
+      // Cold (Zigner) NU8 PQ transparent -> IRONWOOD shielding (ZIP 374 PCZT v3).
+      if (typeof wasm['build_pq_shielding_pczt'] !== 'function') {
+        throw new Error(
+          'this wasm build predates post-quantum cold shielding - rebuild the wasm ' +
+            '(see packages/zcash-wasm/BUILD_PROVENANCE.md)',
+        );
+      }
+      result = wasm['build_pq_shielding_pczt'](
+        a[0], // bonsai_pubkey_hex (40-byte hex)
+        a[1], // utxos_json
+        a[2], // recipient_address
+        a[3], // target_height
+        a[4], // expected_branch_id (number)
+        a[5], // mainnet
+        a[6] ?? null, // memo_hex
+      );
+      break;
+
     case 'build_delegation_pczt':
       // (fvk_hex, seed_fingerprint_hex, account_index, hotkey_pubkey_hex,
       //  notes_json, round_params_json, consensus_branch_id, round_name,

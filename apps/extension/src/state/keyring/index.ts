@@ -593,10 +593,15 @@ export const createKeyRingSlice =
           );
           await local.set('enabledNetworks', enabledNetworks);
           const keyInfos = vaultsToKeyInfos(updatedVaults, selectedId);
+          const refreshedZcash = (await local.get('zcashWallets')) ?? [];
           set(state => {
             state.keyRing.keyInfos = keyInfos;
             state.keyRing.selectedKeyInfo = keyInfos.find(k => k.isSelected);
             state.keyRing.enabledNetworks = enabledNetworks;
+            state.wallets.zcashWallets = refreshedZcash.map(w => ({
+              ...w,
+              vaultId: w.vaultId ?? '',
+            }));
           });
           return mergedId;
         }
@@ -663,11 +668,16 @@ export const createKeyRingSlice =
             zignerSupportedNetworks(data),
           );
           await local.set('enabledNetworks', enabledNetworks);
+          const refreshedZcash = (await local.get('zcashWallets')) ?? [];
           set(state => {
             state.keyRing.keyInfos = keyInfos;
             state.keyRing.selectedKeyInfo = keyInfos.find(k => k.isSelected);
             state.keyRing.status = 'unlocked';
             state.keyRing.enabledNetworks = enabledNetworks;
+            state.wallets.zcashWallets = refreshedZcash.map(w => ({
+              ...w,
+              vaultId: w.vaultId ?? '',
+            }));
           });
           return mergedVaultId;
         }
