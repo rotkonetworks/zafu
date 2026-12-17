@@ -289,10 +289,12 @@ export const createKeyRingSlice =
       activeNetwork: '' as NetworkType,
       enabledNetworks: [],
       penumbraAccount: 0,
-      setPenumbraAccount: (account: number) =>
+      setPenumbraAccount: (account: number) => {
         set(state => {
           state.keyRing.penumbraAccount = account;
-        }),
+        });
+        void session.set('penumbraAccount', account);
+      },
 
       // ── init ──
 
@@ -354,6 +356,13 @@ export const createKeyRingSlice =
           await session.remove('passwordKey');
         }
         const sessionKey = needsPassword ? undefined : await session.get('passwordKey');
+        const rawPenumbraAccount = await session.get('penumbraAccount');
+        const storedPenumbraAccount =
+          typeof rawPenumbraAccount === 'number' &&
+          Number.isInteger(rawPenumbraAccount) &&
+          rawPenumbraAccount >= 0
+            ? rawPenumbraAccount
+            : 0;
 
         set(state => {
           state.keyRing.needsPassword = needsPassword;
@@ -362,6 +371,7 @@ export const createKeyRingSlice =
           state.keyRing.selectedKeyInfo = keyInfos.find(k => k.isSelected);
           state.keyRing.activeNetwork = activeNetwork;
           state.keyRing.enabledNetworks = enabledNetworks;
+          state.keyRing.penumbraAccount = storedPenumbraAccount;
           state.wallets.activeIndex = syncedWalletIndex;
         });
 
@@ -999,6 +1009,7 @@ export const createKeyRingSlice =
             state.wallets.activeZcashIndex = zcashIdx;
           }
         });
+        void session.set('penumbraAccount', 0);
       },
 
       renameKeyRing: async (vaultId: string, newName: string) => {
