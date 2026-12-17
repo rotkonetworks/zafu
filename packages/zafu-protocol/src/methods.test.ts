@@ -51,6 +51,7 @@ describe('ZAFU_V1_METHODS', () => {
       'zafu_discover_contacts',
       'zafu_encrypt',
       'zafu_friends',
+      'zafu_get_active_account',
       'zafu_get_fresh_chain_address',
       'zafu_invite_friend',
       'zafu_open_shield',
@@ -145,5 +146,15 @@ describe('zafu_request_contact_discovery wire shapes', () => {
     expect(denied.code).toBe('denied');
     expect(cancelled.cancelled).toBe(true);
     expect(isZafuError(unavailable)).toBe(true);
+  });
+});
+
+describe('zafu_get_active_account wire shapes', () => {
+  it('round-trips the request and { account } response', () => {
+    const req: ZafuRequest<'zafu_get_active_account'> = { type: 'zafu_get_active_account' };
+    const res: ZafuResponse<'zafu_get_active_account'> = { account: 2 };
+    expect(JSON.parse(JSON.stringify(req))).toEqual({ type: 'zafu_get_active_account' });
+    expect(JSON.parse(JSON.stringify(res))).toEqual({ account: 2 });
+    expect(isZafuError(res)).toBe(false);
   });
 });

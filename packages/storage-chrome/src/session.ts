@@ -39,6 +39,8 @@ export type SessionStorageState = {
   mikeShared?: Record<string, string>;
   /** the last penumbra DEX price pass (prices per quote, then per asset id), with when it ran */
   penumbraPrices?: { at: number; book: Record<'usd' | 'um', Record<string, number | null>> };
+  /** the active Penumbra account index for the selected wallet, shared across popup and service worker */
+  penumbraAccount?: number;
 };
 
 // Meant to be used for short-term persisted data. Holds data in memory for the duration of a browser session.

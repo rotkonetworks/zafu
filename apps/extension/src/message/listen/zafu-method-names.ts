@@ -31,6 +31,7 @@ export const EASTEREGG_V1_METHODS = [
   'zafu_pick_contacts',
   'zafu_get_fresh_chain_address',
   'zafu_open_shield',
+  'zafu_get_active_account',
 ] as const;
 
 /**

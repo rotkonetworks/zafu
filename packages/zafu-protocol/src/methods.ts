@@ -583,6 +583,20 @@ export interface ZafuOpenShieldRequest {
 }
 export type ZafuOpenShieldResponse = { opened: true } | ZafuError;
 
+/**
+ * zafu_get_active_account - read-only one-time hint of the wallet's currently
+ * selected Penumbra account index (`keyRing.penumbraAccount`), so a connected
+ * dapp (e.g. Veil) can open on the account the user is already on instead of
+ * defaulting to account 0.
+ *
+ * Requires the origin to hold the `connect` capability; no additional prompt
+ * is shown. Deliberately not a live subscription.
+ */
+export interface ZafuGetActiveAccountRequest {
+  type: 'zafu_get_active_account';
+}
+export type ZafuGetActiveAccountResponse = { account: number } | ZafuError;
+
 // -- the registry ------------------------------------------------------------
 
 /**
@@ -613,6 +627,10 @@ export interface ZafuApi {
     response: ZafuGetFreshChainAddressResponse;
   };
   zafu_open_shield: { request: ZafuOpenShieldRequest; response: ZafuOpenShieldResponse };
+  zafu_get_active_account: {
+    request: ZafuGetActiveAccountRequest;
+    response: ZafuGetActiveAccountResponse;
+  };
   zafu_connect: { request: ZafuConnectRequest; response: ZafuConnectResponse };
   zafu_friends: { request: ZafuFriendsRequest; response: ZafuFriendsResponse };
   zafu_invite_friend: { request: ZafuInviteFriendRequest; response: ZafuInviteFriendResponse };
@@ -643,6 +661,7 @@ export const ZAFU_V1_METHODS = [
   'zafu_request_contact_discovery',
   'zafu_get_fresh_chain_address',
   'zafu_open_shield',
+  'zafu_get_active_account',
   'zafu_connect',
   'zafu_friends',
   'zafu_invite_friend',

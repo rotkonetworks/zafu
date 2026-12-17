@@ -28,6 +28,8 @@
  *       no popup - silent operation. delayMs default 0 (immediate).
  * - { type: 'zafu_open_shield', chainId } → show the wallet's own shield-in screen
  *     (dapp handoff, e.g. Veil's "deposit from Injective"); nothing crosses back.
+ * - { type: 'zafu_get_active_account' } → read-only hint `{ account }` for
+ *     already-connected origins (active Penumbra account index).
  */
 
 import { DEFAULT_RELAY_URL } from '../../config/multisig-relay';
@@ -1271,6 +1273,36 @@ export const externalMessageListener = (
             return;
           }
           sendResponse({ opened: true });
+        } catch (e) {
+          sendResponse({
+            error: e instanceof Error ? e.message : 'internal error',
+            code: 'internal_error',
+          });
+        }
+      })();
+      return true;
+    }
+
+    case 'zafu_get_active_account': {
+      // Read-only one-time hint of the wallet's active Penumbra account for
+      // origins already connected (no new capability prompt).
+      if (!isValidExternalSender(sender)) {
+        sendResponse({ error: 'denied', code: 'denied' });
+        return true;
+      }
+      const accountOrigin = sender.origin;
+      void (async () => {
+        try {
+          const perms = await getOriginPermissions(accountOrigin);
+          if (!hasCapability(perms, 'connect')) {
+            sendResponse({ error: 'not connected', code: 'denied' });
+            return;
+          }
+          const { sessionExtStorage } = await import('@repo/storage-chrome/session');
+          const stored = await sessionExtStorage.get('penumbraAccount');
+          const account =
+            typeof stored === 'number' && Number.isInteger(stored) && stored >= 0 ? stored : 0;
+          sendResponse({ account });
         } catch (e) {
           sendResponse({
             error: e instanceof Error ? e.message : 'internal error',

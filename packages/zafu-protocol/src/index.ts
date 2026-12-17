@@ -55,6 +55,8 @@ export {
   type ZafuRequestContactDiscoveryResponse,
   type ZafuGetFreshChainAddressRequest,
   type ZafuGetFreshChainAddressResponse,
+  type ZafuGetActiveAccountRequest,
+  type ZafuGetActiveAccountResponse,
   type ZafuConnectPeer,
   type ZafuConnectRequest,
   type ZafuConnectResponse,
