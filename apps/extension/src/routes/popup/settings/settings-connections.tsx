@@ -20,6 +20,11 @@ import { setDestinationDecision, setDestinationOptIn } from '../../../net/ledger
 import { SettingsScreen } from './settings-screen';
 import { PopupPath } from '../paths';
 import { ExplainSheet, useExplain, type Explain } from './settings-explain';
+import { useStore } from '../../../state';
+import {
+  selectVerifySwapDestination,
+  selectVerifySwapDestinationDirect,
+} from '../../../state/privacy';
 import { SendOverNymRows, useConnections } from './nym-rows';
 import { ProxyRows } from './proxy-rows';
 
@@ -64,6 +69,9 @@ const DestinationRow = ({
 export const SettingsConnections = () => {
   const data = useConnections();
   const { explainProps, sheet } = useExplain();
+  const verifySwapDest = useStore(selectVerifySwapDestination);
+  const verifySwapDestDirect = useStore(selectVerifySwapDestinationDirect);
+  const setPrivacySetting = useStore(s => s.privacy.setSetting);
   const [confirm, setConfirm] = useState<DestinationView>();
   const [unusedOpen, setUnusedOpen] = useState(false);
   const [explainDest, setExplainDest] = useState<DestinationView | null>(null);
@@ -111,6 +119,28 @@ export const SettingsConnections = () => {
               {...explainProps('privacy.sendOverNym')}
             />
             <ProxyRows />
+          </RowGroup>
+        </section>
+
+        <section>
+          <p className='kicker mb-2'>swap destination checks</p>
+          <RowGroup>
+            <Row
+              type='toggle'
+              label='verify swap arrival (nym routes)'
+              description='off by default · checks zcash, base, penumbra, cosmos over nym when on'
+              checked={verifySwapDest}
+              onChange={v => void setPrivacySetting('verifySwapDestination', v)}
+              {...explainProps('privacy.verifySwapDestination')}
+            />
+            <Row
+              type='toggle'
+              label='verify swap arrival (non-nym routes)'
+              description='off by default · direct lookup without nym mixnet · exposes ip and txid'
+              checked={verifySwapDestDirect}
+              onChange={v => void setPrivacySetting('verifySwapDestinationDirect', v)}
+              {...explainProps('privacy.verifySwapDestinationDirect')}
+            />
           </RowGroup>
         </section>
 

@@ -37,6 +37,16 @@ describe('stored privacy settings', () => {
     expect(hydrate({ explorerLinks: 'loud' }).explorerLinks).toBe('off');
   });
 
+  it('defaults swap destination verification settings to false and hydrates stored booleans', () => {
+    expect(DEFAULT_PRIVACY_SETTINGS.verifySwapDestination).toBe(false);
+    expect(DEFAULT_PRIVACY_SETTINGS.verifySwapDestinationDirect).toBe(false);
+    expect(hydrate(v5Stored).verifySwapDestination).toBe(false);
+    expect(hydrate(v5Stored).verifySwapDestinationDirect).toBe(false);
+    expect(hydrate({ verifySwapDestination: true }).verifySwapDestination).toBe(true);
+    expect(hydrate({ verifySwapDestination: true }).verifySwapDestinationDirect).toBe(false);
+    expect(hydrate({ verifySwapDestinationDirect: true }).verifySwapDestinationDirect).toBe(true);
+  });
+
   it('reads a sealed box or nothing as nothing stored', () => {
     expect(fromStoredPrivacy({ encrypted: 'x' })).toEqual({});
     expect(fromStoredPrivacy(undefined)).toEqual({});
