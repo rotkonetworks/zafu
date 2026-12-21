@@ -4,8 +4,10 @@ import { cn } from '../../../lib/utils';
 export interface StepListItem {
   step: string;
   detail?: string;
-  /** milliseconds since the operation started */
-  elapsedMs: number;
+  /** milliseconds since the operation started; omit for untimed stage lists */
+  elapsedMs?: number;
+  /** marks the last untimed step as finished instead of pulsing */
+  done?: boolean;
 }
 
 function LiveElapsed({ startMs }: { startMs: number }) {
@@ -47,12 +49,14 @@ export function StepList({
   if (steps.length === 0) {
     return <span className='text-label font-mono text-fg-muted animate-pulse'>preparing...</span>;
   }
+  const timed = steps.some(s => s.elapsedMs != null);
   return (
     <div className={cn('flex flex-col gap-1.5 overflow-y-auto', className)}>
       {steps.map((s, i) => {
         const isLast = i === steps.length - 1;
-        const prevMs = i > 0 ? steps[i - 1]!.elapsedMs : 0;
-        const dur = ((s.elapsedMs - prevMs) / 1000).toFixed(1);
+        const ms = s.elapsedMs ?? 0;
+        const prevMs = i > 0 ? (steps[i - 1]!.elapsedMs ?? 0) : 0;
+        const dur = ((ms - prevMs) / 1000).toFixed(1);
         return (
           <div
             key={i}
@@ -61,23 +65,40 @@ export function StepList({
               isLast ? 'text-fg' : 'text-fg-muted',
             )}
           >
-            <span
-              className={cn(
-                'w-10 shrink-0 text-right tabular-nums',
-                isLast && liveSinceMs != null && 'text-zigner-gold',
-              )}
-            >
-              {isLast && liveSinceMs != null ? (
-                <LiveElapsed startMs={liveSinceMs + s.elapsedMs} />
-              ) : (
-                `${(s.elapsedMs / 1000).toFixed(1)}s`
-              )}
-            </span>
+            {timed ? (
+              <span
+                className={cn(
+                  'w-10 shrink-0 text-right tabular-nums',
+                  isLast && liveSinceMs != null && 'text-zigner-gold',
+                )}
+              >
+                {isLast && liveSinceMs != null ? (
+                  <LiveElapsed startMs={liveSinceMs + ms} />
+                ) : (
+                  `${(ms / 1000).toFixed(1)}s`
+                )}
+              </span>
+            ) : (
+              <span className='flex w-4 shrink-0 items-center justify-center pt-0.5'>
+                {!isLast || s.done ? (
+                  <span
+                    className={cn(
+                      'i-ph-check block size-3',
+                      isLast && s.done ? 'text-zigner-gold' : 'text-fg-muted',
+                    )}
+                  />
+                ) : (
+                  <span className='block size-1.5 animate-pulse bg-zigner-gold' />
+                )}
+              </span>
+            )}
             <span>
               {s.step}
               {s.detail && <span className='ml-1 text-fg-muted'>({s.detail})</span>}
-              {!isLast && Number(dur) >= 0.5 && <span className='ml-1 text-fg-muted'>+{dur}s</span>}
-              {isLast && liveSinceMs != null && (
+              {timed && !isLast && Number(dur) >= 0.5 && (
+                <span className='ml-1 text-fg-muted'>+{dur}s</span>
+              )}
+              {timed && isLast && liveSinceMs != null && (
                 <span className='ml-1 inline-block size-1.5 animate-pulse bg-zigner-gold align-middle' />
               )}
             </span>

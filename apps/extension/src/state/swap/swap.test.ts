@@ -698,6 +698,7 @@ describe('near intents', () => {
     near.checkSwapStatus.mockResolvedValue({ status: 'PROCESSING' });
     expect(await nearProvider.status!(q('near', 0n))).toEqual({
       phase: 'processing',
+      stage: 'processing',
       line: 'processing the swap',
     });
     near.checkSwapStatus.mockResolvedValue({ status: null });

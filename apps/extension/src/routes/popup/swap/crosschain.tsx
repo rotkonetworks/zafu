@@ -24,6 +24,7 @@ import { cn } from '@repo/ui/lib/utils';
 import { localExtStorage } from '@repo/storage-chrome/local';
 import { Button } from '@repo/ui/components/ui/button';
 import { CopyButton } from '@repo/ui/components/ui/copy-button';
+import { RowGroup } from '@repo/ui/components/ui/row';
 import { Sheet } from '@repo/ui/components/ui/sheet';
 import { StatusSlot } from '@repo/ui/components/ui/status-slot';
 import { StepList } from '@repo/ui/components/ui/step-list';
@@ -134,6 +135,7 @@ import { BuyCashRow } from '../../../components/buy-cash-row';
 import { CashOutRow, PeerCashOutNote } from '../../../components/cash-out-row';
 import { isCashOutToken } from '../../../config/ramps';
 import { CostList, CostMeta } from './cost-lines';
+import { isCashOutActive, swapMonitorRows, swapProgressSteps } from './swap-status';
 import './swap-live.css';
 import { selectZcashEndpoint } from '../../../state/networks';
 
@@ -588,6 +590,8 @@ export const CrosschainSwap = ({
   // what the user chose; anything left undefined is derived from defaults below
   const [pickedDirection, setDirection] = useState(link?.link.direction);
   const [pickedToken, setToken] = useState<SwapToken>();
+  const [viaCashOut, setViaCashOut] = useState(false);
+  const explorerLinks = useStore(s => s.privacy.settings.explorerLinks);
   const [typedAmount, setTyped] = useState(link?.link.amount);
   // by what arrives (a payment): the amount the recipient is owed, typed in "you get"
   const [typedOut, setTypedOut] = useState(link?.link.out);
@@ -647,6 +651,7 @@ export const CrosschainSwap = ({
       openId.current = o.id;
       setDirection(o.direction);
       setToken(o.token);
+      setViaCashOut(!!o.cashOut);
       setSwapT(o.swapT);
       setDepositTxid(o.depositTxid);
       setFirm({
@@ -992,6 +997,7 @@ export const CrosschainSwap = ({
 
   // a new pair starts from its defaults again, and is where the screen reopens
   const choosePair = (d: SwapPair['direction'], t: SwapToken | undefined) => {
+    setViaCashOut(false);
     setDirection(d);
     setToken(t);
     setAddress(undefined);
@@ -1009,6 +1015,7 @@ export const CrosschainSwap = ({
   const flip = () => choosePair(isFromZec ? 'into_zec' : 'from_zec', token);
   // "cash": zec into usdc on base, the asset a peer listing sells
   const pickCashOut = () => {
+    setViaCashOut(true);
     const t = tokens.find(isCashOutToken);
     if (t) {
       setToken(t);
@@ -1017,7 +1024,7 @@ export const CrosschainSwap = ({
       setLinkToken({ direction: 'from_zec', token: 'usdc', chain: 'base' });
     }
   };
-  const cashOut = isFromZec && isCashOutToken(token);
+  const cashOut = isCashOutActive(direction, token, viaCashOut);
 
   const pickRoute = (route: RouteId) => {
     setPicked(route);
@@ -1108,7 +1115,10 @@ export const CrosschainSwap = ({
     setError(undefined);
     // remembered (sealed) before the deposit is shown or sent, so a closed popup loses nothing
     const remember = async (stage: OpenSwap['stage']) => {
-      const o = openSwapOf(d, r, wallet, stage, t);
+      const o = {
+        ...openSwapOf(d, r, wallet, stage, t),
+        ...(cashOut ? { cashOut: true as const } : {}),
+      };
       openId.current = o.id;
       await saveOpenSwap(o);
     };
@@ -1168,6 +1178,7 @@ export const CrosschainSwap = ({
             "the deposit didn't reach the network · please look at home before trying again",
           );
         }
+        setDepositTxid(result.txid);
         track({ stage: 'sent', depositTxid: result.txid });
         setStep('polling');
         return;
@@ -1186,6 +1197,7 @@ export const CrosschainSwap = ({
         // recorded once signed, before it goes out, so a closed popup loses nothing
         () => remember('deposit'),
       );
+      setDepositTxid(txid);
       track({ stage: 'sent', depositTxid: txid });
       setStep('polling');
     } catch (err) {
@@ -1253,6 +1265,7 @@ export const CrosschainSwap = ({
 
   const reset = () => {
     forget();
+    setViaCashOut(false);
     setStep('input');
     setFirm(undefined);
     setSwapT(undefined);
@@ -1494,7 +1507,7 @@ export const CrosschainSwap = ({
           )}
           {cashOut && <PeerCashOutNote />}
           {shareLink && (
-            <CopyButton text={shareLink} label='copy swap link' className='self-start px-0' />
+            <CopyButton text={shareLink} label='copy form link' className='self-start px-0' />
           )}
         </Main>
         <Footer>
@@ -1743,9 +1756,16 @@ export const CrosschainSwap = ({
               />
             )}
             {watchable ? (
-              <StatusSlot tone='info' icon='i-ph-arrows-clockwise'>
-                {status?.line ?? 'waiting for the deposit'}
-              </StatusSlot>
+              deal.route === 'near' || status?.stage ? (
+                <StepList
+                  steps={swapProgressSteps(status, !!(depositTxid || step === 'polling'))}
+                  className='border border-border-soft bg-elev-1 p-3'
+                />
+              ) : (
+                <StatusSlot tone='info' icon='i-ph-arrows-clockwise'>
+                  {status?.line ?? 'waiting for the deposit'}
+                </StatusSlot>
+              )
             ) : (
               <StatusSlot tone='info' icon='i-lucide-eye'>
                 the zec lands at your transparent address · you can shield it from home
@@ -1755,10 +1775,18 @@ export const CrosschainSwap = ({
         )}
 
         {step === 'done' && (
-          <StatusSlot tone='gold' icon='i-ph-check'>
-            swap complete ·{' '}
-            <Sensitive>{`${deal?.amountInText ?? ''} ${inUnit} - ${deal?.amountOutText ?? ''} ${outUnit}`}</Sensitive>
-          </StatusSlot>
+          <>
+            <StatusSlot tone='gold' icon='i-ph-check'>
+              {deal?.route === 'near' ? 'sent by near intents' : 'swap complete'} ·{' '}
+              <Sensitive>{`${deal?.amountInText ?? ''} ${inUnit} - ${deal?.amountOutText ?? ''} ${outUnit}`}</Sensitive>
+            </StatusSlot>
+            {(deal?.route === 'near' || status?.stage) && (
+              <StepList
+                steps={swapProgressSteps(status, true)}
+                className='border border-border-soft bg-elev-1 p-3'
+              />
+            )}
+          </>
         )}
         {step === 'done' && deal?.cost && (
           <div className='flex flex-col gap-1.5 text-xs'>
@@ -1769,13 +1797,83 @@ export const CrosschainSwap = ({
         {cashOut && (step === 'deposit' || step === 'polling' || step === 'done') && (
           <PeerCashOutNote />
         )}
-        {step === 'refunded' && <RefundedSlot line={status?.line} />}
+        {step === 'refunded' && (
+          <>
+            <RefundedSlot line={status?.line} />
+            {(deal?.route === 'near' || status?.stage) && (
+              <StepList
+                steps={swapProgressSteps(status, true)}
+                className='border border-border-soft bg-elev-1 p-3'
+              />
+            )}
+          </>
+        )}
         {step === 'error' &&
           (isEgressBlocked(errorCause) ? (
             <EgressBlockedStatus error={errorCause} onAllowed={() => setStep('input')} />
           ) : (
             <StatusSlot tone='danger'>{error}</StatusSlot>
           ))}
+        {deal &&
+          step !== 'sending' &&
+          (() => {
+            const rows = swapMonitorRows({
+              depositAddress: deal.depositAddress,
+              showDepositAddress: step !== 'deposit',
+              depositTxid,
+              links: status?.links,
+              explorerLinks,
+            });
+            if (!rows.length) {
+              return null;
+            }
+            return (
+              <RowGroup>
+                {rows.map(row => (
+                  <div key={`${row.label}:${row.value}`} className='flex flex-col'>
+                    <div className='flex min-h-[48px] items-center gap-3 px-3.5 py-2'>
+                      <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+                        <span className='text-label text-fg-muted lowercase'>{row.label}</span>
+                        <Clipped className='text-data text-fg-high font-mono' label={row.label}>
+                          {row.value}
+                        </Clipped>
+                      </span>
+                      <CopyButton text={row.value} />
+                    </div>
+                    {row.url && (
+                      <div className='flex min-h-[48px] items-center gap-3 border-t border-border-soft px-3.5 py-2'>
+                        <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+                          <Clipped
+                            className='text-data text-fg-high font-mono'
+                            label={`${row.label} explorer link`}
+                          >
+                            {row.url}
+                          </Clipped>
+                          <span className='text-label text-fg-muted lowercase'>
+                            {row.openable
+                              ? 'the explorer sees your ip and this transaction'
+                              : 'explorer link'}
+                          </span>
+                        </span>
+                        <CopyButton text={row.url} />
+                        {row.openable && (
+                          <a
+                            href={row.url}
+                            target='_blank'
+                            rel='noopener noreferrer'
+                            aria-label={`open ${row.label} in the block explorer`}
+                            className='shrink-0 text-fg-muted transition-colors hover:text-fg-high'
+                          >
+                            <span className='i-ph-arrow-square-out block size-3.5' />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </RowGroup>
+            );
+          })()}
       </Main>
       <Footer>
         {/* the swap stays on home until it ends; only "stop watching" lets it go */}
