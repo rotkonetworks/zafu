@@ -208,6 +208,7 @@ export interface NetworkWorkerResponse {
     | 'pending-sends'
     | 'memos-result'
     | 'sync-memos-progress'
+    | 'sent-changed'
     | 'mempool-update'
     | 'zcash-backend-detected'
     | 'prove-request'
@@ -383,6 +384,16 @@ const handleWorkerMessage = (
           code: payload?.code,
           stalled: payload?.stalled,
         },
+      }),
+    );
+    return;
+  }
+
+  if (msg.type === 'sent-changed') {
+    // a send of this wallet was recorded, confirmed or pruned (local only)
+    window.dispatchEvent(
+      new CustomEvent('zcash-sent-changed', {
+        detail: { network, walletId: msg.walletId },
       }),
     );
     return;

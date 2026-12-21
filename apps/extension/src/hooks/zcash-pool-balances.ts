@@ -106,6 +106,8 @@ export const keepPocketFigure =
 export function useWorkerValue<T>(
   options: UseQueryOptions<T, Error, T, (string | undefined)[]>,
   syncTick?: number,
+  /** another window event that also re-reads this value (zcash-sent-changed) */
+  alsoOn?: string,
 ) {
   const client = useQueryClient();
   const query = useQuery(options);
@@ -127,8 +129,16 @@ export function useWorkerValue<T>(
       reread();
     }
     window.addEventListener('network-sync-progress', handler);
-    return () => window.removeEventListener('network-sync-progress', handler);
-  }, [client, walletId, what, syncTick]);
+    if (alsoOn) {
+      window.addEventListener(alsoOn, handler);
+    }
+    return () => {
+      window.removeEventListener('network-sync-progress', handler);
+      if (alsoOn) {
+        window.removeEventListener(alsoOn, handler);
+      }
+    };
+  }, [client, walletId, what, syncTick, alsoOn]);
   return query;
 }
 
