@@ -1392,6 +1392,51 @@ export const CrosschainSwap = ({
             // quoting by what arrives is an experiment until a real payment has gone through it
             readOnly={!pay}
           />
+          {payerRefunds ? (
+            <p className='flex items-center gap-2 text-[11px] text-fg-muted'>
+              <span className='i-ph-arrow-u-up-left size-3.5 shrink-0' aria-hidden='true' />
+              {PAYER_REFUNDS}
+            </p>
+          ) : (
+            <ToField
+              id='swap-other'
+              label={
+                isFromZec
+                  ? `${token ? chainName(token.chain) : 'destination'} recipient`
+                  : `your ${token ? chainName(token.chain) : 'source'} address · for refunds`
+              }
+              value={typedAddress ?? otherAddress}
+              onChange={v => {
+                if (looksLikeLink(v)) {
+                  navigate(PopupPath.LINK, { state: { uri: v, via: 'pasted' } });
+                  return;
+                }
+                setAddress(v);
+              }}
+              placeholder={isFromZec ? 'destination address · needed for a quote' : 'your address'}
+              onContacts={fieldChain ? () => setContactsOpen(true) : undefined}
+            >
+              {!isFromZec && fieldChain && (
+                <label
+                  className={cn(
+                    'flex items-center gap-2 text-[11px] text-fg-muted',
+                    otherValid && !known ? 'cursor-pointer' : 'opacity-60',
+                  )}
+                >
+                  <input
+                    type='checkbox'
+                    checked={known || rememberIt}
+                    disabled={known || !otherValid}
+                    onChange={e => setRememberIt(e.target.checked)}
+                    className='size-3.5 shrink-0 accent-[var(--zigner-gold)]'
+                  />
+                  {known
+                    ? `one of your ${chainLabel(fieldChain)} addresses`
+                    : `remember as my ${chainLabel(fieldChain)} address`}
+                </label>
+              )}
+            </ToField>
+          )}
           {token && (
             <div className='flex flex-col gap-1.5'>
               <div className='relative'>
@@ -1446,51 +1491,6 @@ export const CrosschainSwap = ({
                 ))}
               </div>
             </div>
-          )}
-          {payerRefunds ? (
-            <p className='flex items-center gap-2 text-[11px] text-fg-muted'>
-              <span className='i-ph-arrow-u-up-left size-3.5 shrink-0' aria-hidden='true' />
-              {PAYER_REFUNDS}
-            </p>
-          ) : (
-            <ToField
-              id='swap-other'
-              label={
-                isFromZec
-                  ? `${token ? chainName(token.chain) : 'destination'} recipient`
-                  : `your ${token ? chainName(token.chain) : 'source'} address · for refunds`
-              }
-              value={typedAddress ?? otherAddress}
-              onChange={v => {
-                if (looksLikeLink(v)) {
-                  navigate(PopupPath.LINK, { state: { uri: v, via: 'pasted' } });
-                  return;
-                }
-                setAddress(v);
-              }}
-              placeholder={isFromZec ? 'recipient address' : 'your address'}
-              onContacts={fieldChain ? () => setContactsOpen(true) : undefined}
-            >
-              {!isFromZec && fieldChain && (
-                <label
-                  className={cn(
-                    'flex items-center gap-2 text-[11px] text-fg-muted',
-                    otherValid && !known ? 'cursor-pointer' : 'opacity-60',
-                  )}
-                >
-                  <input
-                    type='checkbox'
-                    checked={known || rememberIt}
-                    disabled={known || !otherValid}
-                    onChange={e => setRememberIt(e.target.checked)}
-                    className='size-3.5 shrink-0 accent-[var(--zigner-gold)]'
-                  />
-                  {known
-                    ? `one of your ${chainLabel(fieldChain)} addresses`
-                    : `remember as my ${chainLabel(fieldChain)} address`}
-                </label>
-              )}
-            </ToField>
           )}
           {cashOut && <PeerCashOutNote />}
           {shareLink && (
