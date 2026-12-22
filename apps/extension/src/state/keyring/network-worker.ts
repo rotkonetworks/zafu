@@ -220,6 +220,8 @@ export interface NetworkWorkerResponse {
   walletId?: string;
   payload?: unknown;
   error?: string;
+  /** a structured reason for the error, when the worker gave one */
+  code?: string;
 }
 
 interface WorkerState {
@@ -451,7 +453,7 @@ const handleWorkerMessage = (
   if (callback) {
     state.pendingCallbacks.delete(msg.id);
     if (msg.error) {
-      callback.reject(new Error(msg.error));
+      callback.reject(Object.assign(new Error(msg.error), msg.code ? { code: msg.code } : {}));
     } else {
       callback.resolve(reviveCborPayload(msg.payload));
     }

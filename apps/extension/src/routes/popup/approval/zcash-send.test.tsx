@@ -26,6 +26,7 @@ vi.mock('../../../state/keyring/network-worker', () => ({
   buildMultiSendTxInWorker: vi.fn(),
   buildSendTxInWorker: vi.fn(),
   stopBuildInWorker: vi.fn(),
+  zcashSyncHeightKey: (id: string) => 'zcashSyncHeight_' + id,
 }));
 
 import { ZcashSendApproval } from './zcash-send';

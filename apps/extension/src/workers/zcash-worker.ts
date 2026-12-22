@@ -71,7 +71,7 @@ import {
 } from './note-trees';
 import { ironwoodBranchRefusal, NU8_BRANCH_HEX } from './branch-ids';
 import { signWithBonsaiBudget, type BonsaiCountStore } from '@repo/wallet/bonsai-signing';
-import { isCaughtUp, NOT_CAUGHT_UP } from './caught-up';
+import { isCaughtUp, NotCaughtUpError } from './caught-up';
 import { describeNode, measuredProtocol, type NodeInfo } from '../state/keyring/node-info';
 import type { ZcashChainCheck } from '../state/keyring/network-worker';
 import {
@@ -1196,7 +1196,7 @@ const getSyncHeight = async (walletId: string): Promise<number> => {
 /** a send picks notes only from a store that has scanned to the tip (caught-up.ts) */
 const assertCaughtUp = async (walletId: string, tipHeight: number): Promise<void> => {
   if (!isCaughtUp(await getSyncHeight(walletId), tipHeight)) {
-    throw new Error(NOT_CAUGHT_UP);
+    throw new NotCaughtUpError();
   }
 };
 
@@ -8301,6 +8301,7 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       network: 'zcash',
       walletId,
       error: err instanceof Error ? err.message : String(err),
+      code: err instanceof NotCaughtUpError ? err.code : undefined,
     });
   } finally {
     if (typeof cancelKey === 'string') {
