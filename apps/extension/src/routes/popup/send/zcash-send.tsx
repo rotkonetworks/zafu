@@ -2003,7 +2003,14 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
                 )
               }
               txHash={txHash ?? undefined}
-              note={restLine && <span className='text-[11px] text-fg-muted'>{restLine}</span>}
+              note={
+                <>
+                  <span className='text-[11px] text-fg-muted'>
+                    sent to the network · waiting for a block
+                  </span>
+                  {restLine && <span className='text-[11px] text-fg-muted'>{restLine}</span>}
+                </>
+              }
               onDone={handleClose}
             >
               {/* the change went back to the public address that paid: offer it alone */}

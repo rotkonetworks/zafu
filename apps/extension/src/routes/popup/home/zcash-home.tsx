@@ -198,7 +198,8 @@ export const ZcashContent = ({
   // the figure (markNotesSpentLocally runs at broadcast); these lines say why.
   // Never another pocket's: these are not carried over a switch.
   const pendingSends =
-    useWorkerValue(zcashWorkerQuery.pending(storeId), workerSyncHeight).data ?? NO_PENDING;
+    useWorkerValue(zcashWorkerQuery.pending(storeId), workerSyncHeight, 'zcash-sent-changed')
+      .data ?? NO_PENDING;
   // a payment's move is the payment's first step: its own card says where it stands
   const payMoves = usePaymentMoves();
 

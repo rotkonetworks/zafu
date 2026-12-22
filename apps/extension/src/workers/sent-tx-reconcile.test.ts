@@ -287,6 +287,42 @@ describe('reconcileSentTxs', () => {
   });
 });
 
+describe('what the home banner lists as pending', () => {
+  const listed = (r: ReturnType<typeof reconcileSentTxs>) =>
+    r.txs.filter(t => t.status !== 'confirmed').map(t => t.id);
+
+  it('drops a shielded send once the scan gives its spend a height', () => {
+    const before = reconcileSentTxs({
+      chainTxs: [chain({ height: 0 })],
+      sent: [rec()],
+      scannedHeight: 3_437_365,
+    });
+    expect(listed(before)).toEqual(['aa']);
+    const after = reconcileSentTxs({
+      chainTxs: [chain({ height: 3_437_366 })],
+      sent: [rec()],
+      scannedHeight: 3_437_366,
+    });
+    expect(listed(after)).toEqual([]);
+  });
+
+  it('keeps a transparent-only send listed until it has a stored confirmed height', () => {
+    const t = { pool: 'transparent' as const, expiryHeight: 0 };
+    const waiting = reconcileSentTxs({
+      chainTxs: [],
+      sent: [rec(t)],
+      scannedHeight: 3_437_400,
+    });
+    expect(listed(waiting)).toEqual(['aa']);
+    const seen = reconcileSentTxs({
+      chainTxs: [],
+      sent: [rec({ ...t, confirmedHeight: 3_437_366 })],
+      scannedHeight: 3_437_400,
+    });
+    expect(listed(seen)).toEqual([]);
+  });
+});
+
 describe('parseExpiryHeight', () => {
   const le32 = (n: number): string => {
     let out = '';

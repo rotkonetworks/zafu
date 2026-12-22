@@ -138,7 +138,8 @@ import {
   type SentPool,
   type SentTxRecord,
 } from './sent-tx-reconcile';
-import { lookupOwnTx, ownTxHeights } from './own-tx-height';
+import { lookupOwnTx, needsOwnLookup, ownTxHeights } from './own-tx-height';
+import { sleepUnlessWoken } from './tip-wait';
 import { rebuildSends, type TOuts } from './rebuilt-sends';
 import { scriptAddress } from '../ledger/address';
 import {
@@ -275,6 +276,39 @@ const flyTrustKey = (serverUrl: string, mainnet: boolean) =>
 /** the sync client for an endpoint; call sites without a backend in scope use the registry */
 /** when each pending transparent-only send was last asked about (own-tx-height.ts) */
 const ownTxAsked = new Map<string, number>();
+
+/**
+ * The home banner reads the pending sends on sync ticks only, and sync can be
+ * quiet or stopped. So a change to this wallet's sent records is announced on
+ * its own: written at broadcast, confirmed, or pruned. Local only, no network.
+ */
+const notifySentChanged = (walletId: string): void =>
+  workerSelf.postMessage({ type: 'sent-changed', id: '', network: 'zcash', walletId });
+
+/** wallets that broadcast a send while their sync slept at the tip */
+const tipWaitWoken = new Set<string>();
+
+/**
+ * Ask the server a transparent-only send was broadcast through whether it is
+ * in a block, at most once per scanned height, and write down what it says.
+ * Shielded sends are never asked about (own-tx-height.ts).
+ */
+const confirmTransparentSends = async (
+  walletId: string,
+  client: Pick<ZcashClient, 'getTransaction'>,
+  sent: readonly SentTxRecord[],
+  scannedHeight: number,
+): Promise<void> => {
+  if (!sent.some(needsOwnLookup)) {
+    return;
+  }
+  try {
+    const found = await ownTxHeights(client, sent, scannedHeight, ownTxAsked);
+    await applyReconciliation(walletId, found, []);
+  } catch (e) {
+    console.warn(`[zcash-worker] transparent send confirmation failed: ${errText(e)}`);
+  }
+};
 
 const makeZcashClient = (
   serverUrl: string,
@@ -449,6 +483,8 @@ interface WalletState extends RunSlot {
   rewinds?: number;
   /** payments from someone else seen at the tip since this worker started (workers/received) */
   received?: number;
+  /** the node this wallet last synced through */
+  serverUrl?: string;
 }
 
 interface WasmModule extends DepositWasm, FinalizeWasm, DoorPakeWasm {
@@ -2029,6 +2065,8 @@ const recordSentTx = async (rec: SentTxRecord): Promise<void> => {
     const tx = db.transaction('sent', 'readwrite');
     tx.objectStore('sent').put(rec);
     await txComplete(tx);
+    tipWaitWoken.add(rec.walletId);
+    notifySentChanged(rec.walletId);
   } catch (e) {
     console.warn(`[zcash-worker] could not record sent tx locally: ${errText(e)}`);
   }
@@ -2082,6 +2120,7 @@ const applyReconciliation = async (
       store.delete([walletId, txid]);
     }
     await txComplete(tx);
+    notifySentChanged(walletId);
     if (freed.length) {
       const state = walletStates.get(walletId);
       const nfs = new Set(freed.map(n => n.nullifier));
@@ -2564,6 +2603,7 @@ type SyncArgs = [
 const runSync = (...args: SyncArgs): Promise<void> => {
   const walletId = args[0];
   const state = getOrCreateWalletState(walletId);
+  state.serverUrl = args[2];
   return startRun(
     state,
     async signal => {
@@ -3252,6 +3292,19 @@ const syncLoop = async (
         // mempool scanning lives in the separate watcher task spawned above
         // when mempoolWatch === 'on'. when off (default), no mempool calls.
 
+        // a transparent-only send is confirmed by asking, not by the scan, and
+        // history (which asks) runs only while it is shown and kept
+        try {
+          await confirmTransparentSends(
+            walletId,
+            client,
+            await idbGetAllByIndex<SentTxRecord>('sent', 'byWallet', walletId),
+            currentHeight,
+          );
+        } catch {
+          // best-effort: the next pass asks again
+        }
+
         workerSelf.postMessage({
           type: 'sync-progress',
           id: '',
@@ -3271,7 +3324,9 @@ const syncLoop = async (
         if (recoverDue && (await recoverLost())) {
           continue;
         }
-        await sleepUnlessAborted(signal, 10000);
+        // a send broadcast meanwhile ends the wait, so the next block is
+        // noticed at the next tip check rather than after this sleep
+        await sleepUnlessWoken(signal, 10000, () => tipWaitWoken.delete(walletId));
         continue;
       }
 
@@ -3599,6 +3654,35 @@ const syncLoop = async (
         trees.takeWrites(),
       );
       lastSaved = currentHeight;
+
+      // a send of ours this batch saw mined: say so now, so the banner clears
+      // in the pass that confirmed it
+      const mined = new Set<string>();
+      for (const n of combinedUpdated) {
+        if (n.spent_by_txid && (n.spent_at_height ?? 0) > 0) {
+          mined.add(n.spent_by_txid);
+        }
+      }
+      for (const n of newNotes) {
+        if (n.txid && n.height > 0) {
+          mined.add(n.txid);
+        }
+      }
+      for (const n of newIronwoodNotes) {
+        if (n.txid && n.height > 0) {
+          mined.add(n.txid);
+        }
+      }
+      if (mined.size > 0) {
+        try {
+          const sent = await idbGetAllByIndex<SentTxRecord>('sent', 'byWallet', walletId);
+          if (sent.some(r => mined.has(r.txid) && !(r.confirmedHeight! > 0))) {
+            notifySentChanged(walletId);
+          }
+        } catch {
+          // best-effort: the progress tick below re-reads anyway
+        }
+      }
 
       // now and then, compare the trees with the server's tree state (a
       // reorg or a bad batch shows here); a tree that differs is reseeded
@@ -4229,7 +4313,17 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
             });
           }
         }
-        const pendSent = await idbGetAllByIndex<SentTxRecord>('sent', 'byWallet', walletId);
+        let pendSent = await idbGetAllByIndex<SentTxRecord>('sent', 'byWallet', walletId);
+        const pendServer = walletStates.get(walletId)?.serverUrl;
+        if (pendServer && pendSent.some(needsOwnLookup)) {
+          await confirmTransparentSends(
+            walletId,
+            makeZcashClient(pendServer),
+            pendSent,
+            await getSyncHeight(walletId),
+          );
+          pendSent = await idbGetAllByIndex<SentTxRecord>('sent', 'byWallet', walletId);
+        }
         const pendResult = reconcileSentTxs({
           chainTxs: pendChainTxs,
           // the scan never sees a transparent-only tx, so from local state one
