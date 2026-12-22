@@ -57,6 +57,8 @@ export interface OpenSwap {
   /** the swap's own transparent address (THORChain) */
   swapT?: { index: number; address: string };
   stage: OpenSwapStage;
+  /** true only when started via the "cash" row in the token picker */
+  cashOut?: true;
   /** the last status line the route gave */
   line?: string;
   /** when the swap was confirmed */
@@ -206,7 +208,7 @@ export const swapCardLines = (
     case 'done':
       return {
         title: `swapped ${s.amountInText} ${s.direction === 'into_zec' ? sym : 'zec'}`,
-        status: 'swap complete',
+        status: s.line ?? (s.route === 'near' ? 'sent by near intents' : 'swap complete'),
         tone: 'gold',
       };
     case 'refunded':

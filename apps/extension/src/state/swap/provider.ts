@@ -122,9 +122,21 @@ export interface Quote {
 /** `refunded` is a calm end: the money is back, nothing failed */
 export type SwapPhase = 'waiting' | 'processing' | 'done' | 'refunded' | 'failed';
 
+export type SwapStage = 'deposit' | 'confirming' | 'processing' | 'sent' | 'refunded' | 'failed';
+
+export interface SwapTxLink {
+  label: string;
+  hash: string;
+  explorerUrl?: string;
+}
+
 export interface SwapStatusView {
   phase: SwapPhase;
   line: string;
+  /** structured stage for rendering a step list; absent on routes without stage detail */
+  stage?: SwapStage;
+  /** transaction hashes and https explorer links reported by the route */
+  links?: SwapTxLink[];
 }
 
 export interface SwapProvider {

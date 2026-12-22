@@ -10,6 +10,8 @@ import {
   type NearToken,
   type SwapQuoteResponse,
   type SwapStatus,
+  type SwapStatusResponse,
+  type SwapTxHash,
   NEAR_SLIPPAGE_BPS,
 } from '../near-swap';
 import { isEgressBlocked } from '../../net/egress';
@@ -23,6 +25,7 @@ import {
   type QuoteRequest,
   type SwapProvider,
   type SwapStatusView,
+  type SwapTxLink,
 } from './provider';
 import { toUnits } from './provider';
 
@@ -48,17 +51,57 @@ export const nearPrices = async (): Promise<Map<string, number>> =>
   );
 
 const STATUS: Record<SwapStatus | 'none', SwapStatusView> = {
-  SUCCESS: { phase: 'done', line: 'swap complete' },
-  FAILED: { phase: 'failed', line: "the swap didn't go through" },
+  SUCCESS: {
+    phase: 'done',
+    stage: 'sent',
+    line: 'near intents reports sent · check destination wallet',
+  },
+  FAILED: { phase: 'failed', stage: 'failed', line: "the swap didn't go through" },
   REFUNDED: {
     phase: 'refunded',
+    stage: 'refunded',
     line: 'near intents sent it back to your refund address · it is safe',
   },
-  PROCESSING: { phase: 'processing', line: 'processing the swap' },
-  KNOWN_DEPOSIT_TX: { phase: 'waiting', line: 'deposit seen, confirming' },
-  INCOMPLETE_DEPOSIT: { phase: 'waiting', line: 'waiting for the full deposit' },
-  PENDING_DEPOSIT: { phase: 'waiting', line: 'waiting for the deposit' },
-  none: { phase: 'waiting', line: 'waiting for the deposit' },
+  PROCESSING: { phase: 'processing', stage: 'processing', line: 'processing the swap' },
+  KNOWN_DEPOSIT_TX: { phase: 'waiting', stage: 'confirming', line: 'deposit seen, confirming' },
+  INCOMPLETE_DEPOSIT: {
+    phase: 'waiting',
+    stage: 'deposit',
+    line: 'waiting for the full deposit',
+  },
+  PENDING_DEPOSIT: { phase: 'waiting', stage: 'deposit', line: 'waiting for the deposit' },
+  none: { phase: 'waiting', stage: 'deposit', line: 'waiting for the deposit' },
+};
+
+/** only https links from 1click are kept; anything else drops to hash-only */
+export const safeHttpsUrl = (url: string | undefined): string | undefined => {
+  if (!url) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const txLinks = (label: string, items?: SwapTxHash[]): SwapTxLink[] =>
+  (items ?? []).flatMap(item =>
+    item.hash ? [{ label, hash: item.hash, explorerUrl: safeHttpsUrl(item.explorerUrl) }] : [],
+  );
+
+export const nearStatusView = (
+  resp: Pick<SwapStatusResponse, 'status' | 'swapDetails'>,
+): SwapStatusView => {
+  const base = STATUS[resp.status ?? 'none'] ?? STATUS.none;
+  const d = resp.swapDetails;
+  const links: SwapTxLink[] = [
+    ...txLinks('deposit tx', d?.originChainTxHashes),
+    ...txLinks('destination tx', d?.destinationChainTxHashes),
+    ...(d?.nearTxHashes ?? []).filter(Boolean).map(hash => ({ label: 'near tx', hash })),
+  ];
+  return links.length ? { ...base, links } : base;
 };
 
 /**
@@ -110,7 +153,7 @@ export const nearProvider: SwapProvider = {
       throw nearRefusal(e, signal);
     }),
 
-  status: async quote => STATUS[(await checkSwapStatus(quote.depositAddress)).status ?? 'none'],
+  status: async quote => nearStatusView(await checkSwapStatus(quote.depositAddress)),
 };
 
 /** into zec with no refund address typed: near's line asks for one */
