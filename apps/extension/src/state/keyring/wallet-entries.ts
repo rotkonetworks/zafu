@@ -105,8 +105,17 @@ export async function createZignerWalletEntries(
       };
 
       const existingWallets = (await local.get('penumbraWallets')) ?? [];
-      await local.set('penumbraWallets', [praxWallet, ...existingWallets]);
-      await local.set('activeWalletIndex', 0);
+      const list = [praxWallet, ...existingWallets];
+      await local.set('penumbraWallets', list);
+      // the screen follows selectedVaultId; keep the worker on that vault's record
+      const selected = await local.get('selectedVaultId');
+      await local.set(
+        'activeWalletIndex',
+        Math.max(
+          0,
+          list.findIndex(w => w.vaultId === selected),
+        ),
+      );
     } catch (e) {
       console.warn('[keyring] failed to create penumbra wallet entry for zigner:', e);
     }
