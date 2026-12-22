@@ -55,6 +55,20 @@ export const SETTINGS_EXPLAIN = {
     on: 'each new block, zafu asks your node about every transparent address, one at a time; the node sees them checked together, every block, from your ip',
     off: 'zafu asks only when you tap check now or open the transparent view or the shield step',
   },
+  'privacy.verifySwapDestination': {
+    blurb:
+      'checks the destination chain for the swap transaction before marking a swap as arrived, for chains covered by zafu nym routing (zcash, base, penumbra, cosmos).',
+    on: 'after the swap provider reports sent, zafu queries the destination chain for that transaction id. when send over nym is on, the lookup rides over nym; when nym is off, it goes direct under your existing network rules and the node sees your ip and the transaction you looked up',
+    off: 'off by default; zafu never queries destination chains after a swap and reports only what the swap provider says',
+    footer: 'off by default · covers zcash, base, penumbra, and cosmos',
+  },
+  'privacy.verifySwapDestinationDirect': {
+    blurb:
+      'checks the destination chain for swaps whose destination is not covered by zafu nym mixnet routing.',
+    on: 'zafu may query a non-nym destination chain directly without nym mixnet protection, exposing your ip address and the destination transaction lookup to that chain rpc. requests still pass through zafu egress rules',
+    off: 'off by default; zafu never queries non-nym destination chains directly and leaves those swaps marked unverified',
+    footer: 'off by default · direct lookup without nym mixnet protection',
+  },
   'privacy.explorerLinks': {
     blurb: 'what a transaction shows of its page on a public block explorer.',
     states: [

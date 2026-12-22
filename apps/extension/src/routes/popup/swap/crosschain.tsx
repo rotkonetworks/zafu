@@ -31,6 +31,11 @@ import { Sensitive } from '../../../components/sensitive';
 import { ScreenHeader } from '../../../components/screen-header';
 import { useStore } from '../../../state';
 import { selectEffectiveKeyInfo, selectGetVaultUnlock } from '../../../state/keyring';
+import {
+  selectVerifySwapDestination,
+  selectVerifySwapDestinationDirect,
+} from '../../../state/privacy';
+import { resolveNearStatusWithVerification } from '../../../state/swap/verify-destination';
 import { selectActiveZcashWallet } from '../../../state/wallets';
 import { zcashViewKey } from '../../../state/zcash-view-key';
 import { activeAccountIndex, activeZcashStoreId } from '../../../state/pockets';
@@ -565,6 +570,9 @@ export const CrosschainSwap = ({
   const selectedKeyInfo = useStore(selectEffectiveKeyInfo);
   const getVaultUnlock = useStore(selectGetVaultUnlock);
   const zidecarUrl = useStore(selectZcashEndpoint);
+  const penumbraEndpoint = useStore(s => s.networks.networks.penumbra.endpoint);
+  const verifyNymCovered = useStore(selectVerifySwapDestination);
+  const verifyNonNym = useStore(selectVerifySwapDestinationDirect);
   const activeZcashWallet = useStore(selectActiveZcashWallet);
   const storeId = useStore(activeZcashStoreId);
   const pocket = useStore(activeAccountIndex);
@@ -1213,7 +1221,19 @@ export const CrosschainSwap = ({
     const watch = provider.status!;
     const interval = setInterval(async () => {
       try {
-        const next = await watch(deal, depositTxid);
+        const rawNext = await watch(deal, depositTxid);
+        const next =
+          deal.route === 'near'
+            ? await resolveNearStatusWithVerification(
+                rawNext,
+                {
+                  chain: isFromZec ? (token?.chain ?? '') : 'zec',
+                  txHash: rawNext.destinationTxHash,
+                  policy: { verifyNymCovered, verifyNonNym },
+                },
+                { zcashEndpoint: zidecarUrl, penumbraEndpoint },
+              )
+            : rawNext;
         // the record learns each new line, not every poll
         if (trackedLine.current !== next.line) {
           trackedLine.current = next.line;
@@ -1237,7 +1257,19 @@ export const CrosschainSwap = ({
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [step, deal, provider, watchable, depositTxid]);
+  }, [
+    step,
+    deal,
+    provider,
+    watchable,
+    depositTxid,
+    isFromZec,
+    token,
+    verifyNymCovered,
+    verifyNonNym,
+    zidecarUrl,
+    penumbraEndpoint,
+  ]);
 
   const resumeHeld = async () => {
     const o = (await readOpenSwaps()).find(x => x.id === openId.current);
@@ -1755,8 +1787,15 @@ export const CrosschainSwap = ({
         )}
 
         {step === 'done' && (
-          <StatusSlot tone='gold' icon='i-ph-check'>
-            swap complete ·{' '}
+          <StatusSlot
+            tone={deal?.route === 'near' && !status?.destinationVerified ? 'info' : 'gold'}
+            icon='i-ph-check'
+          >
+            {deal?.route === 'near'
+              ? status?.destinationVerified
+                ? 'arrived on destination · '
+                : `${status?.line ?? 'near intents reports sent · destination not checked'} · `
+              : 'swap complete · '}
             <Sensitive>{`${deal?.amountInText ?? ''} ${inUnit} - ${deal?.amountOutText ?? ''} ${outUnit}`}</Sensitive>
           </StatusSlot>
         )}

@@ -48,7 +48,7 @@ export const nearPrices = async (): Promise<Map<string, number>> =>
   );
 
 const STATUS: Record<SwapStatus | 'none', SwapStatusView> = {
-  SUCCESS: { phase: 'done', line: 'swap complete' },
+  SUCCESS: { phase: 'done', line: 'near intents reports sent · destination not checked' },
   FAILED: { phase: 'failed', line: "the swap didn't go through" },
   REFUNDED: {
     phase: 'refunded',
@@ -110,7 +110,12 @@ export const nearProvider: SwapProvider = {
       throw nearRefusal(e, signal);
     }),
 
-  status: async quote => STATUS[(await checkSwapStatus(quote.depositAddress)).status ?? 'none'],
+  status: async quote => {
+    const resp = await checkSwapStatus(quote.depositAddress);
+    const view = STATUS[resp.status ?? 'none'];
+    const destinationTxHash = resp.swapDetails?.destinationChainTxHashes?.[0]?.hash;
+    return destinationTxHash ? { ...view, destinationTxHash } : view;
+  },
 };
 
 /** into zec with no refund address typed: near's line asks for one */

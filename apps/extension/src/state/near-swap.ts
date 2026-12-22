@@ -92,6 +92,11 @@ export type SwapStatus =
   | 'REFUNDED'
   | 'FAILED';
 
+export interface SwapTxHash {
+  hash: string;
+  explorerUrl?: string;
+}
+
 export interface SwapStatusResponse {
   quoteResponse: SwapQuoteResponse;
   status: SwapStatus | null;
@@ -104,6 +109,10 @@ export interface SwapStatusResponse {
     amountOutFormatted?: string;
     amountOutUsd?: string;
     slippage?: number;
+    originChainTxHashes?: SwapTxHash[];
+    destinationChainTxHashes?: SwapTxHash[];
+    nearTxHashes?: string[];
+    intentHashes?: string[];
   };
 }
 

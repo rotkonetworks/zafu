@@ -125,6 +125,10 @@ export type SwapPhase = 'waiting' | 'processing' | 'done' | 'refunded' | 'failed
 export interface SwapStatusView {
   phase: SwapPhase;
   line: string;
+  /** destination transaction hash reported by the swap provider, when known */
+  destinationTxHash?: string;
+  /** true only after zafu independently verified arrival on the destination chain */
+  destinationVerified?: boolean;
 }
 
 export interface SwapProvider {

@@ -176,6 +176,21 @@ export interface PrivacySettings {
 
   /** two wooden taps when money arrives, while zafu is open. false (default): it tells the room you were paid */
   soundMoney: boolean;
+
+  /**
+   * verify swap arrival on destination chains covered by nym routing (zcash,
+   * base, penumbra, cosmos). false (default): never queries destination chains
+   * after a swap and reports only what the swap provider says.
+   */
+  verifySwapDestination: boolean;
+
+  /**
+   * verify swap arrival on destination chains not covered by nym mixnet.
+   * false (default): never makes direct destination queries without nym
+   * protection. when true, lookups go direct (exposing ip and txid to the
+   * destination rpc) while still passing through zafu's egress guard.
+   */
+  verifySwapDestinationDirect: boolean;
 }
 
 export interface PrivacySlice {
@@ -205,6 +220,8 @@ export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
   txSigningSecurity: DEFAULT_TX_SIGNING_SECURITY,
   soundMessages: false,
   soundMoney: false,
+  verifySwapDestination: false,
+  verifySwapDestinationDirect: false,
 };
 
 /**
@@ -292,6 +309,14 @@ export const isIdentityEnabled = (state: AllSlices) => state.privacy.settings.en
 
 /** on-screen balances hidden (blurred)? display privacy only. default false. */
 export const selectHideBalances = (state: AllSlices) => state.privacy.settings.hideBalances;
+
+/** opt-in swap destination verification for nym-covered routes. default false. */
+export const selectVerifySwapDestination = (state: AllSlices) =>
+  Boolean(state.privacy.settings.verifySwapDestination);
+
+/** opt-in swap destination verification for non-nym routes (direct). default false. */
+export const selectVerifySwapDestinationDirect = (state: AllSlices) =>
+  Boolean(state.privacy.settings.verifySwapDestinationDirect);
 
 /**
  * current transaction signing-security level. legacy stored state (no field)
