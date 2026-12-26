@@ -10,6 +10,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sheet } from '@repo/ui/components/ui/sheet';
 import { Button } from '@repo/ui/components/ui/button';
+import { StatusSlot } from '@repo/ui/components/ui/status-slot';
 import { useStore } from '../../../state';
 import {
   selectZcashWallets,
@@ -448,16 +449,6 @@ export const MultisigPage = () => {
       ? walletsWithIndex.find(w => w.vaultId === selectedKeyInfo.id)
       : undefined;
 
-  // route to zigner-airgap flows when the user is signing through a zigner -
-  // either the active multisig is airgap, or the active single-sig is zigner-imported.
-  const useAirgap =
-    activeMs?.multisig?.custody === 'airgapSigner' || selectedKeyInfo?.type === 'zigner-zafu';
-  // a zigner makes its keys over the frost relay; a hot wallet's are made in people, by a code
-  const createPath = useAirgap
-    ? `${PopupPath.MULTISIG_CREATE}?mode=zigner`
-    : `${PopupPath.INBOX_NEW_GROUP}?wallet=1`;
-  const joinPath = useAirgap ? `${PopupPath.MULTISIG_JOIN}?mode=zigner` : PopupPath.INBOX_JOIN;
-
   if (!hasFeature(activeNetwork, 'multisig')) {
     return <NetworkUnavailable feature='shared wallet' iconClass='i-ph-shield' />;
   }
@@ -499,6 +490,12 @@ export const MultisigPage = () => {
       {/* active session indicator */}
       <SessionBadge />
 
+      <StatusSlot tone='warn'>
+        frost multisig is deprecated due to post-quantum security risks during the ironwood pq
+        upgrade. existing wallets remain supported for migrating funds out to nu8 bonsai pq
+        transparent (tu1…).
+      </StatusSlot>
+
       {activeMs ? (
         // operate mode - active vault is multisig
         <>
@@ -531,24 +528,14 @@ export const MultisigPage = () => {
             }
           />
 
-          {/* secondary actions: small icon-buttons in a footer */}
-          <div className='flex items-center justify-center gap-4 pt-1'>
-            <button
-              onClick={() => navigate(createPath)}
-              className='flex items-center gap-1.5 text-xs text-fg-muted transition-colors hover:text-zigner-gold'
-            >
-              <span className='i-ph-plus h-3.5 w-3.5' />
-              new vault
-            </button>
-            <span className='h-3 w-px bg-border-soft' />
-            <button
-              onClick={() => navigate(joinPath)}
-              className='flex items-center gap-1.5 text-xs text-fg-muted transition-colors hover:text-zigner-gold'
-            >
-              <span className='i-ph-user-plus h-3.5 w-3.5' />
-              join one
-            </button>
-          </div>
+          {/* migrate-out action */}
+          <button
+            onClick={() => navigate(PopupPath.RECEIVE)}
+            className='flex items-center justify-center gap-1.5 border border-warn/40 bg-elev-1 px-3 py-2 text-xs text-warn transition-colors hover:bg-elev-2'
+          >
+            <span className='i-lucide-shield-check h-3.5 w-3.5' />
+            migrate out to pq transparent
+          </button>
         </>
       ) : (
         // overview mode - active wallet is not multisig (or none exist)
@@ -583,22 +570,13 @@ export const MultisigPage = () => {
           )}
 
           <div className='flex flex-col gap-2 pt-2'>
-            <div className='flex gap-2'>
-              <button
-                onClick={() => navigate(createPath)}
-                className='flex flex-1 items-center justify-center gap-1.5 bg-primary/10 px-3 py-2.5 text-sm text-zigner-gold transition-colors hover:bg-primary/20'
-              >
-                <span className='i-ph-plus h-4 w-4' />
-                create
-              </button>
-              <button
-                onClick={() => navigate(joinPath)}
-                className='flex flex-1 items-center justify-center gap-1.5 bg-primary/10 px-3 py-2.5 text-sm text-zigner-gold transition-colors hover:bg-primary/20'
-              >
-                <span className='i-ph-user-plus h-4 w-4' />
-                join
-              </button>
-            </div>
+            <button
+              onClick={() => navigate(PopupPath.RECEIVE)}
+              className='flex items-center justify-center gap-1.5 border border-warn/40 bg-elev-1 px-3 py-2.5 text-xs text-warn transition-colors hover:bg-elev-2'
+            >
+              <span className='i-lucide-shield-check h-3.5 w-3.5' />
+              migrate out to pq transparent
+            </button>
             {walletsWithIndex.length > 0 && (
               <button
                 data-preload={PopupPath.MULTISIG_SIGN}

@@ -442,6 +442,15 @@ export function IronwoodMigrate({
                   A turnstile migration moves value BETWEEN pools, so the amount
                   is a cleartext consensus field (valueBalance) - not shielded,
                   and it sweeps the full orchard balance in one go. */}
+              <div className='flex items-start gap-2 border border-warn/40 bg-elev-1 p-3'>
+                <span className='i-ph-warning mt-0.5 size-3.5 shrink-0 text-warn' />
+                <p className='text-label text-warn leading-snug'>
+                  ironwood pq upgrade risk: moving into ironwood may expose funds to loss during the
+                  upcoming post-quantum upgrade. for cold storage, consider nu8 bonsai pq
+                  transparent (tu1…) instead.
+                </p>
+              </div>
+
               <div className='flex items-start gap-2 border border-hanko/40 bg-elev-1 p-3'>
                 <span className='i-ph-eye mt-0.5 size-3.5 shrink-0 text-hanko' />
                 <p className='text-label text-fg-muted leading-snug'>

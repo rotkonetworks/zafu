@@ -48,6 +48,8 @@ export interface SendLocationState {
   hyperliquidZec?: true;
   /** penumbra's send opens on this mode: 'withdraw' is a row's unshield */
   penumbraMode?: 'send' | 'withdraw';
+  /** zcash send source pool: 'pq' opens the NU8 Bonsai PQ transparent spend screen */
+  sourcePool?: 'shielded' | 'pq';
 }
 
 export interface SendPrefill {

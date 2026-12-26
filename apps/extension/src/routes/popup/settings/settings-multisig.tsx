@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useStore } from '../../../state';
 import { selectZcashWallets, walletsSelector } from '../../../state/wallets';
 import { keyRingSelector } from '../../../state/keyring';
+import { StatusSlot } from '@repo/ui/components/ui/status-slot';
 import { SettingsScreen } from './settings-screen';
 import { PopupPath } from '../paths';
 import { usePopupNav } from '../../../utils/navigate';
@@ -79,6 +80,16 @@ export const SettingsMultisig = () => {
         onClose={() => setBackupOpen(false)}
       />
       <div className='flex flex-col gap-4'>
+        <StatusSlot tone='warn'>
+          frost multisig is deprecated due to post-quantum security risks during the ironwood pq
+          upgrade. migrate funds out to nu8 bonsai pq transparent (tu1…).
+        </StatusSlot>
+        <button
+          onClick={() => navigate(PopupPath.RECEIVE)}
+          className='w-full border border-warn/40 bg-elev-1 py-2 text-xs text-warn transition-colors hover:bg-elev-2'
+        >
+          migrate out to pq transparent
+        </button>
         {/* info */}
         <div className='border border-border-soft bg-elev-1 p-3'>
           <div className='flex items-center gap-2'>

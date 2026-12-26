@@ -172,7 +172,10 @@ export interface NetworkWorkerMessage {
     | 'get-consensus-branch-id'
     | 'get-merkle-witnesses'
     | 'thor-address'
-    | 'thor-sign-deposit';
+    | 'thor-sign-deposit'
+    | 'build-pq-to-pq-send'
+    | 'build-pq-to-pq-pczt'
+    | 'combine-extract-v7-pczt';
   id: string;
   network: NetworkType;
   walletId?: string;
@@ -2338,6 +2341,60 @@ export const getMerkleWitnessesInWorker = async (
 ): Promise<{ merkleWitnessesJson: string }> => {
   return callWorker(network, 'get-merkle-witnesses', a, walletId);
 };
+
+export interface PqTxWorkerResult {
+  tx_hex: string;
+  txid: string;
+  fee_zat: number;
+  output_zat: number;
+  input_count: number;
+}
+
+export interface PqPcztWorkerResult {
+  pczt_hex: string;
+  retained_pczt_hex: string;
+  fee_zat: number;
+  output_zat: number;
+  input_count: number;
+  expiry_height: number;
+}
+
+/** Hot wallet: build, sign, and return raw v7 PQ->PQ transaction bytes + txid. */
+export const buildPqToPqSendInWorker = async (params: {
+  vault: VaultUnlock;
+  accountIndex: number;
+  serverUrl: string;
+  recipientPqAddress: string;
+  amountZat: string;
+  feeOverrideZat?: string;
+  mainnet: boolean;
+}): Promise<PqTxWorkerResult> =>
+  callWorker('zcash', 'build-pq-to-pq-send', {
+    vault: await sealFor('zcash', params.vault),
+    accountIndex: params.accountIndex,
+    serverUrl: params.serverUrl,
+    recipientPqAddress: params.recipientPqAddress,
+    amountZat: params.amountZat,
+    feeOverrideZat: params.feeOverrideZat,
+    mainnet: params.mainnet,
+  });
+
+/** Cold storage (Zigner): build unsigned v7 PQ->PQ ZIP 374 PCZT v3. */
+export const buildPqToPqPcztInWorker = async (params: {
+  bonsaiPublicKeyHex: string;
+  serverUrl: string;
+  recipientPqAddress: string;
+  amountZat: string;
+  feeOverrideZat?: string;
+  mainnet: boolean;
+}): Promise<PqPcztWorkerResult> => callWorker('zcash', 'build-pq-to-pq-pczt', params);
+
+/** Combine a Zigner-signed PCZT v3 with retained copy and extract raw v7 tx hex. */
+export const combineAndExtractV7PcztInWorker = async (
+  retainedPcztHex: string,
+  signedPcztHex: string,
+): Promise<{ tx_hex: string }> =>
+  callWorker('zcash', 'combine-extract-v7-pczt', { retainedPcztHex, signedPcztHex });
 
 // worker URLs per network
 const getWorkerUrl = (network: NetworkType): string | null => {

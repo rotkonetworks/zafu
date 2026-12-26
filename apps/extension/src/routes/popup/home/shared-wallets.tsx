@@ -64,7 +64,7 @@ export const SharedWallets = () => {
   return (
     <section className='flex flex-col gap-1.5'>
       <div className='flex items-baseline justify-between px-0.5'>
-        <h2 className='text-xs text-fg-muted'>shared</h2>
+        <h2 className='text-xs text-fg-muted'>shared · deprecated (migrate out)</h2>
         <span className='text-[11px] text-fg-dim'>not in your total</span>
       </div>
       <RowGroup>

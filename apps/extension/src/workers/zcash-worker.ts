@@ -345,7 +345,10 @@ interface WorkerMessage {
     | 'get-consensus-branch-id'
     | 'get-merkle-witnesses'
     | 'thor-address'
-    | 'thor-sign-deposit';
+    | 'thor-sign-deposit'
+    | 'build-pq-to-pq-send'
+    | 'build-pq-to-pq-pczt'
+    | 'combine-extract-v7-pczt';
   id: string;
   network: 'zcash';
   walletId?: string;
@@ -8287,6 +8290,140 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           network: 'zcash',
           walletId,
           payload: { merkleWitnessesJson: JSON.stringify(witnessDtos) },
+        });
+        return;
+      }
+
+      case 'build-pq-to-pq-send': {
+        const { vault, accountIndex, serverUrl, recipientPqAddress, amountZat, feeOverrideZat, mainnet } =
+          payload as {
+            vault: SealedVault;
+            accountIndex: number;
+            serverUrl: string;
+            recipientPqAddress: string;
+            amountZat: string;
+            feeOverrideZat?: string;
+            mainnet: boolean;
+          };
+        const mnemonic = await unsealVault(vault);
+        await initWasm();
+        if (!wasmModule) {
+          throw new Error('wasm not initialized');
+        }
+        const mod = wasmModule as unknown as {
+          derive_bonsai_address: (s: string, a: number, m: boolean) => { address: string };
+          build_pq_to_pq_tx: (
+            seed: string,
+            account: number,
+            utxosJson: string,
+            recipient: string,
+            amount: bigint,
+            feeOverride: bigint | undefined,
+            height: number,
+            branchId: number,
+            mainnet: boolean,
+          ) => unknown;
+        };
+        const own = mod.derive_bonsai_address(mnemonic, accountIndex, mainnet);
+        const client = makeZcashClient(serverUrl);
+        const [branchHex, tipInfo, utxos] = await Promise.all([
+          fetchBranchIdHex(client),
+          client.getTip(),
+          client.getAddressUtxos(own.address),
+        ]);
+        const branchId = parseInt(branchHex, 16);
+        const pqUtxos = utxos.map(u => ({
+          txid: hexEncode(u.txid),
+          vout: u.outputIndex,
+          value: String(u.valueZat),
+          address: own.address,
+        }));
+        const res = mod.build_pq_to_pq_tx(
+          mnemonic,
+          accountIndex,
+          JSON.stringify(pqUtxos),
+          recipientPqAddress,
+          BigInt(amountZat),
+          feeOverrideZat ? BigInt(feeOverrideZat) : undefined,
+          tipInfo.height,
+          branchId,
+          mainnet,
+        );
+        workerSelf.postMessage({ type: 'result', id, network: 'zcash', walletId, payload: res });
+        return;
+      }
+
+      case 'build-pq-to-pq-pczt': {
+        const { bonsaiPublicKeyHex, serverUrl, recipientPqAddress, amountZat, feeOverrideZat, mainnet } =
+          payload as {
+            bonsaiPublicKeyHex: string;
+            serverUrl: string;
+            recipientPqAddress: string;
+            amountZat: string;
+            feeOverrideZat?: string;
+            mainnet: boolean;
+          };
+        await initWasm();
+        if (!wasmModule) {
+          throw new Error('wasm not initialized');
+        }
+        const mod = wasmModule as unknown as {
+          bonsai_address_from_pubkey: (pk: string, m: boolean) => { address: string };
+          build_pq_to_pq_pczt: (
+            pkHex: string,
+            utxosJson: string,
+            recipient: string,
+            amount: bigint,
+            feeOverride: bigint | undefined,
+            height: number,
+            branchId: number,
+            mainnet: boolean,
+          ) => unknown;
+        };
+        const own = mod.bonsai_address_from_pubkey(bonsaiPublicKeyHex, mainnet);
+        const client = makeZcashClient(serverUrl);
+        const [branchHex, tipInfo, utxos] = await Promise.all([
+          fetchBranchIdHex(client),
+          client.getTip(),
+          client.getAddressUtxos(own.address),
+        ]);
+        const branchId = parseInt(branchHex, 16);
+        const pqUtxos = utxos.map(u => ({
+          txid: hexEncode(u.txid),
+          vout: u.outputIndex,
+          value: String(u.valueZat),
+          address: own.address,
+        }));
+        const res = mod.build_pq_to_pq_pczt(
+          bonsaiPublicKeyHex,
+          JSON.stringify(pqUtxos),
+          recipientPqAddress,
+          BigInt(amountZat),
+          feeOverrideZat ? BigInt(feeOverrideZat) : undefined,
+          tipInfo.height,
+          branchId,
+          mainnet,
+        );
+        workerSelf.postMessage({ type: 'result', id, network: 'zcash', walletId, payload: res });
+        return;
+      }
+
+      case 'combine-extract-v7-pczt': {
+        const { retainedPcztHex, signedPcztHex } = payload as {
+          retainedPcztHex: string;
+          signedPcztHex: string;
+        };
+        await initWasm();
+        if (!wasmModule) {
+          throw new Error('wasm not initialized');
+        }
+        const tx_hex = wasmModule.combine_and_extract_v7_pczt(retainedPcztHex, signedPcztHex);
+        workerSelf.postMessage({
+          type: 'result',
+          id,
+          network: 'zcash',
+          walletId,
+          payload: { tx_hex },
         });
         return;
       }

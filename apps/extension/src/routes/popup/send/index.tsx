@@ -9,6 +9,7 @@ import { ensureNym } from '../../../net/nym-bridge';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { PopupPath } from '../paths';
 import { ZcashSend } from './zcash-send';
+import { PqTransparentSend } from './pq-transparent-send';
 import { useStore } from '../../../state';
 import { selectActiveNetwork } from '../../../state/keyring';
 import { activeAccountIndex } from '../../../state/pockets';
@@ -92,6 +93,17 @@ export function SendPage() {
         <div className='flex h-full items-center justify-center p-6 text-xs text-fg-muted'>
           loading wallets…
         </div>
+      );
+    }
+    if (locationState?.sourcePool === 'pq') {
+      return (
+        <PqTransparentSend
+          onClose={goBack}
+          accountIndex={activePocket}
+          mainnet={zcashMainnet}
+          prefillRecipient={prefill?.recipient}
+          prefillAmount={prefill?.amount}
+        />
       );
     }
     return (

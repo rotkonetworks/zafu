@@ -1402,6 +1402,59 @@ export function build_pq_shielding_tx(seed_phrase, account_index, utxos_json, re
 }
 
 /**
+ * JS-facing unsigned v7 NU8 PQ->PQ cold-storage PCZT v3 builder (for Zigner).
+ * @param {string} bonsai_pubkey_hex
+ * @param {string} utxos_json
+ * @param {string} recipient_pq_address
+ * @param {bigint} amount
+ * @param {bigint | null | undefined} fee_override
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @returns {any}
+ */
+export function build_pq_to_pq_pczt(bonsai_pubkey_hex, utxos_json, recipient_pq_address, amount, fee_override, target_height, expected_branch_id, mainnet) {
+    const ptr0 = passStringToWasm0(bonsai_pubkey_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_pq_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_to_pq_pczt(ptr0, len0, ptr1, len1, ptr2, len2, amount, !isLikeNone(fee_override), isLikeNone(fee_override) ? BigInt(0) : fee_override, target_height, expected_branch_id, mainnet);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * JS-facing v7 NU8 PQ-to-PQ transparent transaction builder (hot wallet).
+ * @param {string} seed_phrase
+ * @param {number} account_index
+ * @param {string} utxos_json
+ * @param {string} recipient_pq_address
+ * @param {bigint} amount
+ * @param {bigint | null | undefined} fee_override
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @returns {any}
+ */
+export function build_pq_to_pq_tx(seed_phrase, account_index, utxos_json, recipient_pq_address, amount, fee_override, target_height, expected_branch_id, mainnet) {
+    const ptr0 = passStringToWasm0(seed_phrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_pq_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_to_pq_tx(ptr0, len0, account_index, ptr1, len1, ptr2, len2, amount, !isLikeNone(fee_override), isLikeNone(fee_override) ? BigInt(0) : fee_override, target_height, expected_branch_id, mainnet);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Build the one-way turnstile migration PCZT: spend the supplied orchard
  * notes into the wallet's OWN ironwood address in a single V6 transaction.
  *
@@ -3747,12 +3800,34 @@ export function witness_sync_update_ironwood(start_frontier_hex, compact_blocks_
 }
 
 /**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for Ironwood->PQ transparent sends.
+ * @param {number} n_ironwood_spends
+ * @param {boolean} has_change
+ * @returns {bigint}
+ */
+export function zip317_ironwood_to_pq_fee_zat(n_ironwood_spends, has_change) {
+    const ret = wasm.zip317_ironwood_to_pq_fee_zat(n_ironwood_spends, has_change);
+    return BigInt.asUintN(64, ret);
+}
+
+/**
  * JS-facing ZIP-317 rev 3 fee (in zatoshi) for shielding `n_pq_inputs` Bonsai PQ UTXOs.
  * @param {number} n_pq_inputs
  * @returns {bigint}
  */
 export function zip317_pq_shielding_fee_zat(n_pq_inputs) {
     const ret = wasm.zip317_pq_shielding_fee_zat(n_pq_inputs);
+    return BigInt.asUintN(64, ret);
+}
+
+/**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for PQ->PQ transparent spends.
+ * @param {number} n_pq_inputs
+ * @param {boolean} has_change
+ * @returns {bigint}
+ */
+export function zip317_pq_to_pq_fee_zat(n_pq_inputs, has_change) {
+    const ret = wasm.zip317_pq_to_pq_fee_zat(n_pq_inputs, has_change);
     return BigInt.asUintN(64, ret);
 }
 

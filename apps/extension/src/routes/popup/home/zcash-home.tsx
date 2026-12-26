@@ -341,7 +341,30 @@ export const ZcashContent = ({
       </span>
     </StatusSlot>
   ) : (
-    (nudge ?? chainMessage)
+    (nudge ?? chainMessage ?? (
+      <StatusSlot
+        tone='warn'
+        icon='i-ph-warning'
+        action={
+          pqAddress
+            ? {
+                label: 'move to pq',
+                onClick: () =>
+                  navigate(PopupPath.SEND, {
+                    state: { prefillRecipient: pqAddress, network: 'zcash' },
+                  }),
+              }
+            : undefined
+        }
+      >
+        <span className='text-fg-high'>ironwood pq upgrade risk</span>
+        <span>
+          {pqAddress
+            ? 'nu8 bonsai pq transparent (tu1…) is available for cold storage.'
+            : 're-scan zigner v0.20+ to set up pq transparent cold storage.'}
+        </span>
+      </StatusSlot>
+    ))
   );
 
   // the pool rows deep-link to their notes; the route exists only with the flag
@@ -472,6 +495,20 @@ export const ZcashContent = ({
                     },
                   ]}
                 />
+                {pqAddress && (
+                  <Button
+                    variant='secondary'
+                    size='sm'
+                    className='shrink-0 border-surface-border text-fg-high'
+                    onClick={() =>
+                      navigate(PopupPath.SEND, {
+                        state: { sourcePool: 'pq', network: 'zcash' },
+                      })
+                    }
+                  >
+                    send pq
+                  </Button>
+                )}
                 {transparentZat > 0n && (
                   <Button
                     variant='secondary'
