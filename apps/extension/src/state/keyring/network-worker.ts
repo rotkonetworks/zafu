@@ -175,6 +175,8 @@ export interface NetworkWorkerMessage {
     | 'thor-sign-deposit'
     | 'build-pq-to-pq-send'
     | 'build-pq-to-pq-pczt'
+    | 'build-pq-to-ironwood-send'
+    | 'build-pq-to-ironwood-pczt'
     | 'combine-extract-v7-pczt';
   id: string;
   network: NetworkType;
@@ -2388,6 +2390,39 @@ export const buildPqToPqPcztInWorker = async (params: {
   feeOverrideZat?: string;
   mainnet: boolean;
 }): Promise<PqPcztWorkerResult> => callWorker('zcash', 'build-pq-to-pq-pczt', params);
+
+/** Hot wallet: build and sign v7 PQ->Ironwood send (with PQ change + optional memo). */
+export const buildPqToIronwoodSendInWorker = async (params: {
+  vault: VaultUnlock;
+  accountIndex: number;
+  serverUrl: string;
+  recipientAddress: string;
+  amountZat: string;
+  feeOverrideZat?: string;
+  memo?: string;
+  mainnet: boolean;
+}): Promise<PqTxWorkerResult> =>
+  callWorker('zcash', 'build-pq-to-ironwood-send', {
+    vault: await sealFor('zcash', params.vault),
+    accountIndex: params.accountIndex,
+    serverUrl: params.serverUrl,
+    recipientAddress: params.recipientAddress,
+    amountZat: params.amountZat,
+    feeOverrideZat: params.feeOverrideZat,
+    memo: params.memo,
+    mainnet: params.mainnet,
+  });
+
+/** Cold storage (Zigner): build unsigned v7 PQ->Ironwood ZIP 374 PCZT v3 (with PQ change + optional memo). */
+export const buildPqToIronwoodPcztInWorker = async (params: {
+  bonsaiPublicKeyHex: string;
+  serverUrl: string;
+  recipientAddress: string;
+  amountZat: string;
+  feeOverrideZat?: string;
+  memo?: string;
+  mainnet: boolean;
+}): Promise<PqPcztWorkerResult> => callWorker('zcash', 'build-pq-to-ironwood-pczt', params);
 
 /** Combine a Zigner-signed PCZT v3 with retained copy and extract raw v7 tx hex. */
 export const combineAndExtractV7PcztInWorker = async (

@@ -27,6 +27,8 @@ export enum PopupPath {
   /** check the pair seal with them in person (Cv2Seal) */
   CONTACT_SEAL = '/contacts/:contactId/seal',
   TOOLS = '/tools',
+  /** penumbra-2 post-quantum testnet (Ligerito HVZK + WOTS+C + Simplex + ZODA + PQ custody) */
+  PENUMBRA2_TESTNET = '/tools/penumbra2-testnet',
   SETTINGS = '/settings',
 
   // Subscribe

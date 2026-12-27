@@ -20,6 +20,8 @@ import { selectEffectiveKeyInfo, selectGetVaultUnlock } from '../../../state/key
 import { selectActiveZcashWallet } from '../../../state/wallets';
 import {
   broadcastRawTxInWorker,
+  buildPqToIronwoodPcztInWorker,
+  buildPqToIronwoodSendInWorker,
   buildPqToPqPcztInWorker,
   buildPqToPqSendInWorker,
   combineAndExtractV7PcztInWorker,
@@ -78,6 +80,7 @@ export function PqTransparentSend({
 
   const [recipient, setRecipient] = useState(prefillRecipient ?? '');
   const [amount, setAmount] = useState(prefillAmount ?? '');
+  const [memo, setMemo] = useState('');
   const [step, setStep] = useState<Step>('form');
   const [error, setError] = useState<string | null>(null);
   const [txid, setTxid] = useState<string | null>(null);
@@ -86,7 +89,9 @@ export function PqTransparentSend({
 
   const isColdZigner = keyInfo?.type !== 'mnemonic';
   const parsedDest = zcashAddressOf(recipient);
-  const validDest = parsedDest?.pq === true && parsedDest.mainnet === mainnet;
+  const isPqDest = parsedDest?.pq === true && parsedDest.mainnet === mainnet;
+  const isShieldedDest = parsedDest?.pool === 'shielded' && parsedDest.mainnet === mainnet;
+  const validDest = isPqDest || isShieldedDest;
 
   const parseAmountZat = (): bigint | null => {
     const trimmed = amount.trim();
@@ -106,8 +111,8 @@ export function PqTransparentSend({
     if (!validDest) {
       setError(
         mainnet
-          ? 'enter a valid mainnet pq transparent address (tu1…)'
-          : 'enter a valid testnet pq transparent address (tutest1…)',
+          ? 'enter a valid mainnet pq transparent (tu1…) or shielded (u1…) address'
+          : 'enter a valid testnet pq transparent (tutest1…) or shielded (utest1…) address',
       );
       return;
     }
@@ -123,13 +128,22 @@ export function PqTransparentSend({
           return;
         }
         setStep('building');
-        const pair = await buildPqToPqPcztInWorker({
-          bonsaiPublicKeyHex: pkHex,
-          serverUrl,
-          recipientPqAddress: recipient.trim(),
-          amountZat: String(zat),
-          mainnet,
-        });
+        const pair = isShieldedDest
+          ? await buildPqToIronwoodPcztInWorker({
+              bonsaiPublicKeyHex: pkHex,
+              serverUrl,
+              recipientAddress: recipient.trim(),
+              amountZat: String(zat),
+              memo: memo.trim() || undefined,
+              mainnet,
+            })
+          : await buildPqToPqPcztInWorker({
+              bonsaiPublicKeyHex: pkHex,
+              serverUrl,
+              recipientPqAddress: recipient.trim(),
+              amountZat: String(zat),
+              mainnet,
+            });
         setRetainedPcztHex(pair.retained_pczt_hex);
         const env = wrapZignerPcztV3Envelope(pair.pczt_hex);
         setEnvelopeHex(bytesToHex(env));
@@ -147,14 +161,24 @@ export function PqTransparentSend({
       }
       const vault = await getVaultUnlock(keyInfo.id);
       setStep('building');
-      const built = await buildPqToPqSendInWorker({
-        vault,
-        accountIndex,
-        serverUrl,
-        recipientPqAddress: recipient.trim(),
-        amountZat: String(zat),
-        mainnet,
-      });
+      const built = isShieldedDest
+        ? await buildPqToIronwoodSendInWorker({
+            vault,
+            accountIndex,
+            serverUrl,
+            recipientAddress: recipient.trim(),
+            amountZat: String(zat),
+            memo: memo.trim() || undefined,
+            mainnet,
+          })
+        : await buildPqToPqSendInWorker({
+            vault,
+            accountIndex,
+            serverUrl,
+            recipientPqAddress: recipient.trim(),
+            amountZat: String(zat),
+            mainnet,
+          });
       const br = await broadcastRawTxInWorker(serverUrl, built.tx_hex);
       setTxid(br.txid || built.txid);
       setStep('done');
@@ -201,15 +225,15 @@ export function PqTransparentSend({
               <span>
                 {isColdZigner
                   ? 'cold-storage mode: zigner signs this pczt v3 offline.'
-                  : 'post-quantum transparent spend (no memo field, no halo 2 proving).'}
+                  : 'send to pq transparent (tu1…) or shielded ironwood (u1…).'}
               </span>
             </StatusSlot>
             <label className='flex flex-col gap-1 text-xs text-fg-muted'>
-              recipient ({mainnet ? 'tu1…' : 'tutest1…'})
+              recipient ({mainnet ? 'tu1… or u1…' : 'tutest1… or utest1…'})
               <Input
                 value={recipient}
                 onChange={e => setRecipient(e.target.value)}
-                placeholder={mainnet ? 'tu1…' : 'tutest1…'}
+                placeholder={mainnet ? 'tu1… or u1…' : 'tutest1… or utest1…'}
               />
             </label>
             <label className='flex flex-col gap-1 text-xs text-fg-muted'>
@@ -221,9 +245,27 @@ export function PqTransparentSend({
                 inputMode='decimal'
               />
             </label>
+            {isShieldedDest && (
+              <label className='flex flex-col gap-1 text-xs text-fg-muted'>
+                memo (optional, shielded recipient)
+                <Input
+                  value={memo}
+                  onChange={e => setMemo(e.target.value)}
+                  placeholder='optional encrypted memo'
+                />
+              </label>
+            )}
             {error && <StatusSlot tone='danger'>{error}</StatusSlot>}
-            <Button variant='primary' className='mt-auto w-full' onClick={() => void handleSubmit()}>
-              {isColdZigner ? 'build pczt v3 for zigner' : 'send pq transparent'}
+            <Button
+              variant='primary'
+              className='mt-auto w-full'
+              onClick={() => void handleSubmit()}
+            >
+              {isColdZigner
+                ? 'build pczt v3 for zigner'
+                : isShieldedDest
+                  ? 'send pq → ironwood'
+                  : 'send pq transparent'}
             </Button>
           </>
         )}

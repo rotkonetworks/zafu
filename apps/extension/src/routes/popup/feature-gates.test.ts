@@ -42,6 +42,7 @@ const WRITTEN_SETS: Partial<Record<NetworkType, FeatureKey[]>> = {
   // testnet coins have no value: nothing to swap or vote with
   'zcash-testnet': ['inbox', 'multisig', 'zcash'],
   penumbra: ['stake', 'swap', 'vote', 'inbox', 'cosmos'],
+  'penumbra2-testnet': ['swap', 'multisig'],
   ethereum: [],
   bitcoin: [],
 };
@@ -67,12 +68,15 @@ describe('NETWORKS features match the original literal gates', () => {
     // transcribed literal checks from the migrated sites; zcash testnet is zcash
     // without a price
     const zcash = network === 'zcash' || network === 'zcash-testnet';
-    expect(hasFeature(network, 'multisig')).toBe(zcash);
+    const p2 = network === 'penumbra2-testnet';
+    expect(hasFeature(network, 'multisig')).toBe(zcash || p2);
     expect(hasFeature(network, 'stake')).toBe(network === 'penumbra');
     expect(hasFeature(network, 'vote')).toBe(network === 'zcash' || network === 'penumbra');
-    expect(hasFeature(network, 'swap')).toBe(network === 'zcash' || network === 'penumbra');
+    expect(hasFeature(network, 'swap')).toBe(network === 'zcash' || network === 'penumbra' || p2);
     expect(hasFeature(network, 'inbox')).toBe(zcash || network === 'penumbra');
-    expect(hasFeature(network, 'cosmos')).toBe(isSubnetwork(network) || network === 'penumbra');
+    expect(hasFeature(network, 'cosmos')).toBe(
+      (isSubnetwork(network) && !p2) || network === 'penumbra',
+    );
     expect(hasFeature(network, 'zcash')).toBe(zcash);
   });
 });

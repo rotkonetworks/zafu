@@ -126,6 +126,10 @@ export const popupRoutes: RouteObject[] = [
             ...screen('tools'),
           },
           {
+            path: PopupPath.PENUMBRA2_TESTNET,
+            ...screen('penumbra2Testnet'),
+          },
+          {
             path: PopupPath.CLOUD,
             ...screen('cloud'),
           },

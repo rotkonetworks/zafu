@@ -17,6 +17,8 @@ export const build_merkle_paths: (a: number, b: number, c: number, d: number, e:
 export const build_merkle_paths_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const build_pq_shielding_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number, number];
 export const build_pq_shielding_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number];
+export const build_pq_to_ironwood_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: bigint, j: number, k: number, l: number, m: number, n: number) => [number, number, number];
+export const build_pq_to_ironwood_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: bigint, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
 export const build_pq_to_pq_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: bigint, j: number, k: number, l: number) => [number, number, number];
 export const build_pq_to_pq_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: bigint, k: number, l: number, m: number) => [number, number, number];
 export const build_turnstile_migration_pczt: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
@@ -161,6 +163,7 @@ export const witness_sync_update: (a: number, b: number, c: number, d: number, e
 export const witness_sync_update_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const zip317_ironwood_to_pq_fee_zat: (a: number, b: number) => bigint;
 export const zip317_pq_shielding_fee_zat: (a: number) => bigint;
+export const zip317_pq_to_ironwood_fee_zat: (a: number, b: number) => bigint;
 export const zip317_pq_to_pq_fee_zat: (a: number, b: number) => bigint;
 export const zip317_shielding_fee_zat: (a: number) => bigint;
 export const zt_encode_frames: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

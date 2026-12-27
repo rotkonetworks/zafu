@@ -76,6 +76,7 @@ export const popupScreens = {
 
   // tab pages and flows
   tools: () => import('./tools').then(m => m.ToolsPage),
+  penumbra2Testnet: () => import('./tools/penumbra2-testnet').then(m => m.Penumbra2TestnetPage),
   cloud: () => import('./cloud').then(m => m.CloudPage),
   stake: () => import('./stake').then(m => m.StakePage),
   swap: () => import('./swap').then(m => m.SwapPage),

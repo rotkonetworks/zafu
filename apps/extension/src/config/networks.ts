@@ -128,6 +128,25 @@ const WRITTEN: Record<string, NetworkConfig> = {
       zcash: false,
     },
   },
+  // penumbra-2 post-quantum testnet: Ligerito HVZK + 272 B WOTS+C + Simplex BFT + ZODA + PQ custody
+  'penumbra2-testnet': {
+    name: 'Penumbra 2 testnet',
+    color: 'bg-teal-400',
+    focusColor: 'focus:border-teal-400',
+    transparent: false,
+    launched: true,
+    beta: true,
+    parent: 'penumbra',
+    features: {
+      stake: false,
+      swap: true,
+      vote: false,
+      inbox: false,
+      multisig: true,
+      cosmos: false,
+      zcash: false,
+    },
+  },
   noble: {
     name: 'Noble',
     color: 'bg-blue-400',

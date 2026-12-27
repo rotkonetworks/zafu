@@ -348,6 +348,8 @@ interface WorkerMessage {
     | 'thor-sign-deposit'
     | 'build-pq-to-pq-send'
     | 'build-pq-to-pq-pczt'
+    | 'build-pq-to-ironwood-send'
+    | 'build-pq-to-ironwood-pczt'
     | 'combine-extract-v7-pczt';
   id: string;
   network: 'zcash';
@@ -5639,8 +5641,10 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         const amountZat = BigInt(sendPayload.amount);
 
         const isPqTransparent = isPqTransparentAddress(sendPayload.recipient);
-        if (isPqTransparent && !sendPayload.zigner) {
-          throw new Error('post-quantum transparent sends require a hot wallet or zigner');
+        if (isPqTransparent && !sendPayload.zigner && !sendPayload.frost) {
+          throw new Error(
+            'post-quantum transparent sends require a hot wallet, zigner, or frost multisig',
+          );
         }
         const isTransparent = isTransparentRecipient(sendPayload.recipient) || isPqTransparent;
         const nZOutputs = isTransparent ? 0 : 1;
@@ -8295,16 +8299,23 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       }
 
       case 'build-pq-to-pq-send': {
-        const { vault, accountIndex, serverUrl, recipientPqAddress, amountZat, feeOverrideZat, mainnet } =
-          payload as {
-            vault: SealedVault;
-            accountIndex: number;
-            serverUrl: string;
-            recipientPqAddress: string;
-            amountZat: string;
-            feeOverrideZat?: string;
-            mainnet: boolean;
-          };
+        const {
+          vault,
+          accountIndex,
+          serverUrl,
+          recipientPqAddress,
+          amountZat,
+          feeOverrideZat,
+          mainnet,
+        } = payload as {
+          vault: SealedVault;
+          accountIndex: number;
+          serverUrl: string;
+          recipientPqAddress: string;
+          amountZat: string;
+          feeOverrideZat?: string;
+          mainnet: boolean;
+        };
         const mnemonic = await unsealVault(vault);
         await initWasm();
         if (!wasmModule) {
@@ -8354,15 +8365,21 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       }
 
       case 'build-pq-to-pq-pczt': {
-        const { bonsaiPublicKeyHex, serverUrl, recipientPqAddress, amountZat, feeOverrideZat, mainnet } =
-          payload as {
-            bonsaiPublicKeyHex: string;
-            serverUrl: string;
-            recipientPqAddress: string;
-            amountZat: string;
-            feeOverrideZat?: string;
-            mainnet: boolean;
-          };
+        const {
+          bonsaiPublicKeyHex,
+          serverUrl,
+          recipientPqAddress,
+          amountZat,
+          feeOverrideZat,
+          mainnet,
+        } = payload as {
+          bonsaiPublicKeyHex: string;
+          serverUrl: string;
+          recipientPqAddress: string;
+          amountZat: string;
+          feeOverrideZat?: string;
+          mainnet: boolean;
+        };
         await initWasm();
         if (!wasmModule) {
           throw new Error('wasm not initialized');
@@ -8403,6 +8420,151 @@ workerSelf.onmessage = async (e: MessageEvent<WorkerMessage>) => {
           tipInfo.height,
           branchId,
           mainnet,
+        );
+        workerSelf.postMessage({ type: 'result', id, network: 'zcash', walletId, payload: res });
+        return;
+      }
+
+      case 'build-pq-to-ironwood-send': {
+        const {
+          vault,
+          accountIndex,
+          serverUrl,
+          recipientAddress,
+          amountZat,
+          feeOverrideZat,
+          memo,
+          mainnet,
+        } = payload as {
+          vault: SealedVault;
+          accountIndex: number;
+          serverUrl: string;
+          recipientAddress: string;
+          amountZat: string;
+          feeOverrideZat?: string;
+          memo?: string;
+          mainnet: boolean;
+        };
+        const mnemonic = await unsealVault(vault);
+        await initWasm();
+        if (!wasmModule) {
+          throw new Error('wasm not initialized');
+        }
+        const mod = wasmModule as unknown as {
+          derive_bonsai_address: (s: string, a: number, m: boolean) => { address: string };
+          build_pq_to_ironwood_tx: (
+            seed: string,
+            account: number,
+            utxosJson: string,
+            recipient: string,
+            amount: bigint,
+            feeOverride: bigint | undefined,
+            height: number,
+            branchId: number,
+            mainnet: boolean,
+            memoHex?: string | null,
+          ) => unknown;
+        };
+        const own = mod.derive_bonsai_address(mnemonic, accountIndex, mainnet);
+        const client = makeZcashClient(serverUrl);
+        const [branchHex, tipInfo, utxos] = await Promise.all([
+          fetchBranchIdHex(client),
+          client.getTip(),
+          client.getAddressUtxos(own.address),
+        ]);
+        const branchId = parseInt(branchHex, 16);
+        const pqUtxos = utxos.map(u => ({
+          txid: hexEncode(u.txid),
+          vout: u.outputIndex,
+          value: String(u.valueZat),
+          address: own.address,
+        }));
+        const memoHex = memo
+          ? Array.from(new TextEncoder().encode(memo))
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('')
+          : undefined;
+        const res = mod.build_pq_to_ironwood_tx(
+          mnemonic,
+          accountIndex,
+          JSON.stringify(pqUtxos),
+          recipientAddress,
+          BigInt(amountZat),
+          feeOverrideZat ? BigInt(feeOverrideZat) : undefined,
+          tipInfo.height,
+          branchId,
+          mainnet,
+          memoHex,
+        );
+        workerSelf.postMessage({ type: 'result', id, network: 'zcash', walletId, payload: res });
+        return;
+      }
+
+      case 'build-pq-to-ironwood-pczt': {
+        const {
+          bonsaiPublicKeyHex,
+          serverUrl,
+          recipientAddress,
+          amountZat,
+          feeOverrideZat,
+          memo,
+          mainnet,
+        } = payload as {
+          bonsaiPublicKeyHex: string;
+          serverUrl: string;
+          recipientAddress: string;
+          amountZat: string;
+          feeOverrideZat?: string;
+          memo?: string;
+          mainnet: boolean;
+        };
+        await initWasm();
+        if (!wasmModule) {
+          throw new Error('wasm not initialized');
+        }
+        const mod = wasmModule as unknown as {
+          bonsai_address_from_pubkey: (pk: string, m: boolean) => { address: string };
+          build_pq_to_ironwood_pczt: (
+            pkHex: string,
+            utxosJson: string,
+            recipient: string,
+            amount: bigint,
+            feeOverride: bigint | undefined,
+            height: number,
+            branchId: number,
+            mainnet: boolean,
+            memoHex?: string | null,
+          ) => unknown;
+        };
+        const own = mod.bonsai_address_from_pubkey(bonsaiPublicKeyHex, mainnet);
+        const client = makeZcashClient(serverUrl);
+        const [branchHex, tipInfo, utxos] = await Promise.all([
+          fetchBranchIdHex(client),
+          client.getTip(),
+          client.getAddressUtxos(own.address),
+        ]);
+        const branchId = parseInt(branchHex, 16);
+        const pqUtxos = utxos.map(u => ({
+          txid: hexEncode(u.txid),
+          vout: u.outputIndex,
+          value: String(u.valueZat),
+          address: own.address,
+        }));
+        const memoHex = memo
+          ? Array.from(new TextEncoder().encode(memo))
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('')
+          : undefined;
+        const res = mod.build_pq_to_ironwood_pczt(
+          bonsaiPublicKeyHex,
+          JSON.stringify(pqUtxos),
+          recipientAddress,
+          BigInt(amountZat),
+          feeOverrideZat ? BigInt(feeOverrideZat) : undefined,
+          tipInfo.height,
+          branchId,
+          mainnet,
+          memoHex,
         );
         workerSelf.postMessage({ type: 'result', id, network: 'zcash', walletId, payload: res });
         return;

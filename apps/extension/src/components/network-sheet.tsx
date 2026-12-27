@@ -26,6 +26,7 @@ import { findCompatibleVault, keyInfoSupportsNetwork } from '../state/keyring/va
 import { selectNetworkShown } from '../state/wallets';
 import { useEnableNetwork } from '../hooks/enable-network';
 import { getNetwork, getSubnetworks, getTopLevelNetworks } from '../config/networks';
+import { IS_BETA_BUILD } from '../config/feature-flags';
 import { PopupPath } from '../routes/popup/paths';
 import { useExperiment } from '../hooks/experiments';
 
@@ -34,6 +35,7 @@ export const NETWORK_BLURB: Partial<Record<string, string>> = {
   zcash: 'encrypted money',
   'zcash-testnet': 'coins have no value',
   penumbra: 'private defi',
+  'penumbra2-testnet': 'pq simplex · public testnet',
   hyperliquid: 'beta · usdc in and out, public',
 };
 
@@ -59,13 +61,20 @@ export const NetworkSheet = ({
     selected && !keyInfoSupportsNetwork(selected, n) ? findCompatibleVault(keyInfos, n) : undefined;
   const testnetOn = enabledNetworks.includes('zcash-testnet');
 
-  /** zcash, then its testnet as an entry of its own, then the rest */
-  const entries = getTopLevelNetworks(useExperiment('hyperliquid'), enabledNetworks).flatMap(n =>
-    n === 'zcash' ? [n, ...getSubnetworks(n)] : [n],
-  );
+  /** zcash, then its testnet as an entry of its own, then the rest (+ penumbra2 testnet in beta) */
+  const entries = [
+    ...getTopLevelNetworks(useExperiment('hyperliquid'), enabledNetworks).flatMap(n =>
+      n === 'zcash' ? [n, ...getSubnetworks(n)] : [n],
+    ),
+    ...(IS_BETA_BUILD ? (['penumbra2-testnet'] as const) : []),
+  ];
 
   const pick = async (n: (typeof enabledNetworks)[number]) => {
     onOpenChange(false);
+    if (n === 'penumbra2-testnet') {
+      navigate(PopupPath.PENUMBRA2_TESTNET);
+      return;
+    }
     if (n === shown) {
       return;
     }
@@ -92,6 +101,10 @@ export const NetworkSheet = ({
   const turnOn = async (n: (typeof enabledNetworks)[number]) => {
     await enable(n);
     onOpenChange(false);
+    if (n === 'penumbra2-testnet') {
+      navigate(PopupPath.PENUMBRA2_TESTNET);
+      return;
+    }
     navigate(PopupPath.INDEX);
   };
 
@@ -100,10 +113,11 @@ export const NetworkSheet = ({
       {entries.map(n => {
         const info = getNetwork(n);
         const sub = !!info.parent;
+        const isPenumbra2 = n === 'penumbra2-testnet';
         // the testnet entry is always there to pick (picking turns it on), for a seed wallet
-        const enabled = sub ? seed : enabledNetworks.includes(n);
+        const enabled = isPenumbra2 ? true : sub ? seed : enabledNetworks.includes(n);
         const active = shown === n;
-        const other = switchesTo(info.parent ?? n);
+        const other = isPenumbra2 ? undefined : switchesTo(info.parent ?? n);
         const blurb =
           sub && !seed
             ? 'for seed wallets · a signer wallet keeps its own chain'

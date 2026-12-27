@@ -4,7 +4,7 @@
  * "everywhere" rows below are not.
  */
 
-import { PASSWORD_GENERATOR } from '../../../config/feature-flags';
+import { IS_BETA_BUILD, PASSWORD_GENERATOR } from '../../../config/feature-flags';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@repo/ui/lib/utils';
 import { useStore } from '../../../state';
@@ -109,6 +109,13 @@ export const ToolsPage = () => {
         desc: 'tee · own zidecar',
         path: PopupPath.CLOUD,
       },
+      IS_BETA_BUILD &&
+        activeNetwork === 'penumbra' && {
+          icon: 'i-ph-shield-check',
+          label: 'penumbra 2 testnet',
+          desc: 'pq ligerito · simplex · frost',
+          path: PopupPath.PENUMBRA2_TESTNET,
+        },
     ] as (Tile | false)[]
   )
     .filter((t): t is Tile => !!t)

@@ -17,6 +17,7 @@
 
 import { ChainRegistryClient } from '@penumbrafi/registry';
 import { localExtStorage } from '@repo/storage-chrome/local';
+import { IS_BETA_BUILD } from './feature-flags';
 import type { RpcEndpointRegion } from './zcash-endpoints';
 
 export interface PenumbraEndpointPreset {
@@ -51,6 +52,24 @@ export const PENUMBRA_MAINNET_ENDPOINTS: readonly PenumbraEndpointPreset[] = [
     region: 'default',
     isDefault: true,
   },
+
+  // ── penumbra 2 simplex testnet (beta builds only) ──
+  ...(IS_BETA_BUILD
+    ? ([
+        {
+          id: 'penumbra2-rotko',
+          label: 'penumbra 2 testnet (penumbra2.rotko.net)',
+          url: 'https://penumbra2.rotko.net',
+          region: 'default',
+        },
+        {
+          id: 'penumbra2-local',
+          label: 'penumbra 2 testnet (local 127.0.0.1:18080)',
+          url: 'http://127.0.0.1:18080',
+          region: 'community',
+        },
+      ] as const)
+    : []),
 
   // ── community-run rpcs (mirrors the bundled @penumbrafi/registry) ──
   {

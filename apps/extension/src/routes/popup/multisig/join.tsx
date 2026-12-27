@@ -22,11 +22,7 @@ export const MultisigJoin = () => {
           the ironwood pq upgrade. use nu8 bonsai pq transparent (tu1…) cold storage with zigner
           instead. existing frost wallets remain supported for migrating funds out.
         </StatusSlot>
-        <Button
-          variant='primary'
-          className='w-full'
-          onClick={() => navigate(PopupPath.RECEIVE)}
-        >
+        <Button variant='primary' className='w-full' onClick={() => navigate(PopupPath.RECEIVE)}>
           open pq transparent address
         </Button>
         <Button variant='secondary' className='w-full' onClick={goBack}>

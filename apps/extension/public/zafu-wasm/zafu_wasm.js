@@ -1402,6 +1402,65 @@ export function build_pq_shielding_tx(seed_phrase, account_index, utxos_json, re
 }
 
 /**
+ * JS-facing unsigned v7 NU8 PQ->Ironwood PCZT v3 builder (for Zigner cold storage).
+ * @param {string} bonsai_pubkey_hex
+ * @param {string} utxos_json
+ * @param {string} recipient_address
+ * @param {bigint} amount
+ * @param {bigint | null | undefined} fee_override
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @param {string | null} [memo_hex]
+ * @returns {any}
+ */
+export function build_pq_to_ironwood_pczt(bonsai_pubkey_hex, utxos_json, recipient_address, amount, fee_override, target_height, expected_branch_id, mainnet, memo_hex) {
+    const ptr0 = passStringToWasm0(bonsai_pubkey_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(memo_hex) ? 0 : passStringToWasm0(memo_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_to_ironwood_pczt(ptr0, len0, ptr1, len1, ptr2, len2, amount, !isLikeNone(fee_override), isLikeNone(fee_override) ? BigInt(0) : fee_override, target_height, expected_branch_id, mainnet, ptr3, len3);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * JS-facing v7 NU8 PQ->Ironwood transaction builder (hot wallet; supports PQ change + memo).
+ * @param {string} seed_phrase
+ * @param {number} account_index
+ * @param {string} utxos_json
+ * @param {string} recipient_address
+ * @param {bigint} amount
+ * @param {bigint | null | undefined} fee_override
+ * @param {number} target_height
+ * @param {number} expected_branch_id
+ * @param {boolean} mainnet
+ * @param {string | null} [memo_hex]
+ * @returns {any}
+ */
+export function build_pq_to_ironwood_tx(seed_phrase, account_index, utxos_json, recipient_address, amount, fee_override, target_height, expected_branch_id, mainnet, memo_hex) {
+    const ptr0 = passStringToWasm0(seed_phrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(utxos_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(recipient_address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(memo_hex) ? 0 : passStringToWasm0(memo_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    const ret = wasm.build_pq_to_ironwood_tx(ptr0, len0, account_index, ptr1, len1, ptr2, len2, amount, !isLikeNone(fee_override), isLikeNone(fee_override) ? BigInt(0) : fee_override, target_height, expected_branch_id, mainnet, ptr3, len3);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * JS-facing unsigned v7 NU8 PQ->PQ cold-storage PCZT v3 builder (for Zigner).
  * @param {string} bonsai_pubkey_hex
  * @param {string} utxos_json
@@ -3817,6 +3876,17 @@ export function zip317_ironwood_to_pq_fee_zat(n_ironwood_spends, has_change) {
  */
 export function zip317_pq_shielding_fee_zat(n_pq_inputs) {
     const ret = wasm.zip317_pq_shielding_fee_zat(n_pq_inputs);
+    return BigInt.asUintN(64, ret);
+}
+
+/**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for PQ->Ironwood sends.
+ * @param {number} n_pq_inputs
+ * @param {boolean} has_pq_change
+ * @returns {bigint}
+ */
+export function zip317_pq_to_ironwood_fee_zat(n_pq_inputs, has_pq_change) {
+    const ret = wasm.zip317_pq_to_ironwood_fee_zat(n_pq_inputs, has_pq_change);
     return BigInt.asUintN(64, ret);
 }
 

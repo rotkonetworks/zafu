@@ -25,6 +25,7 @@ import {
 } from '../../../state/keyring';
 import { frostDkgSelector, frostSigningSelector } from '../../../state/frost-session';
 import { useMultisigBalances } from '../../../hooks/multisig-balances';
+import { useTransparentAddresses } from '../../../hooks/use-transparent-addresses';
 import { NetworkUnavailable } from '../../../shared/components/network-unavailable';
 import { usePasswordGate } from '../../../hooks/password-gate';
 import { hasFeature } from '../../../config/networks';
@@ -448,6 +449,7 @@ export const MultisigPage = () => {
     selectedKeyInfo?.type === 'frost-multisig'
       ? walletsWithIndex.find(w => w.vaultId === selectedKeyInfo.id)
       : undefined;
+  const { pqAddress } = useTransparentAddresses(activeMs?.mainnet ?? true);
 
   if (!hasFeature(activeNetwork, 'multisig')) {
     return <NetworkUnavailable feature='shared wallet' iconClass='i-ph-shield' />;
@@ -530,7 +532,13 @@ export const MultisigPage = () => {
 
           {/* migrate-out action */}
           <button
-            onClick={() => navigate(PopupPath.RECEIVE)}
+            onClick={() => {
+              if (pqAddress) {
+                navigate(PopupPath.SEND, { state: { prefillRecipient: pqAddress } });
+              } else {
+                navigate(PopupPath.RECEIVE);
+              }
+            }}
             className='flex items-center justify-center gap-1.5 border border-warn/40 bg-elev-1 px-3 py-2 text-xs text-warn transition-colors hover:bg-elev-2'
           >
             <span className='i-lucide-shield-check h-3.5 w-3.5' />
@@ -571,7 +579,13 @@ export const MultisigPage = () => {
 
           <div className='flex flex-col gap-2 pt-2'>
             <button
-              onClick={() => navigate(PopupPath.RECEIVE)}
+              onClick={() => {
+                if (pqAddress) {
+                  navigate(PopupPath.SEND, { state: { prefillRecipient: pqAddress } });
+                } else {
+                  navigate(PopupPath.RECEIVE);
+                }
+              }}
               className='flex items-center justify-center gap-1.5 border border-warn/40 bg-elev-1 px-3 py-2.5 text-xs text-warn transition-colors hover:bg-elev-2'
             >
               <span className='i-lucide-shield-check h-3.5 w-3.5' />

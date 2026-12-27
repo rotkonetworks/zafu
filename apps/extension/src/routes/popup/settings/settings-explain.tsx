@@ -157,6 +157,11 @@ export const SETTINGS_EXPLAIN = {
     footer:
       'any node you pick - preset or your own - learns your ip and roughly when you sync, never your keys',
   },
+  'network.penumbraTestnet': {
+    blurb: 'switch between penumbra mainnet and the penumbra 2 simplex testnet.',
+    footer:
+      'available in beta builds only. uses https://penumbra2.rotko.net for public testnet testing.',
+  },
   'network.ownNode': {
     blurb: 'point zafu at a node address you choose, instead of one of the built-in presets.',
     footer:

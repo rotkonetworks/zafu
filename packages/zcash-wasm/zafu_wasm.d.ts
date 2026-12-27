@@ -385,6 +385,16 @@ export function build_pq_shielding_pczt(bonsai_pubkey_hex: string, utxos_json: s
 export function build_pq_shielding_tx(seed_phrase: string, account_index: number, utxos_json: string, recipient_address: string, target_height: number, expected_branch_id: number, mainnet: boolean, memo_hex?: string | null): any;
 
 /**
+ * JS-facing unsigned v7 NU8 PQ->Ironwood PCZT v3 builder (for Zigner cold storage).
+ */
+export function build_pq_to_ironwood_pczt(bonsai_pubkey_hex: string, utxos_json: string, recipient_address: string, amount: bigint, fee_override: bigint | null | undefined, target_height: number, expected_branch_id: number, mainnet: boolean, memo_hex?: string | null): any;
+
+/**
+ * JS-facing v7 NU8 PQ->Ironwood transaction builder (hot wallet; supports PQ change + memo).
+ */
+export function build_pq_to_ironwood_tx(seed_phrase: string, account_index: number, utxos_json: string, recipient_address: string, amount: bigint, fee_override: bigint | null | undefined, target_height: number, expected_branch_id: number, mainnet: boolean, memo_hex?: string | null): any;
+
+/**
  * JS-facing unsigned v7 NU8 PQ->PQ cold-storage PCZT v3 builder (for Zigner).
  */
 export function build_pq_to_pq_pczt(bonsai_pubkey_hex: string, utxos_json: string, recipient_pq_address: string, amount: bigint, fee_override: bigint | null | undefined, target_height: number, expected_branch_id: number, mainnet: boolean): any;
@@ -1127,6 +1137,11 @@ export function zip317_ironwood_to_pq_fee_zat(n_ironwood_spends: number, has_cha
 export function zip317_pq_shielding_fee_zat(n_pq_inputs: number): bigint;
 
 /**
+ * JS-facing ZIP-317 rev 3 fee (in zatoshi) for PQ->Ironwood sends.
+ */
+export function zip317_pq_to_ironwood_fee_zat(n_pq_inputs: number, has_pq_change: boolean): bigint;
+
+/**
  * JS-facing ZIP-317 rev 3 fee (in zatoshi) for PQ->PQ transparent spends.
  */
 export function zip317_pq_to_pq_fee_zat(n_pq_inputs: number, has_change: boolean): bigint;
@@ -1177,6 +1192,8 @@ export interface InitOutput {
     readonly build_merkle_paths_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly build_pq_shielding_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number, number];
     readonly build_pq_shielding_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number];
+    readonly build_pq_to_ironwood_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: bigint, j: number, k: number, l: number, m: number, n: number) => [number, number, number];
+    readonly build_pq_to_ironwood_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: bigint, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
     readonly build_pq_to_pq_pczt: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: bigint, j: number, k: number, l: number) => [number, number, number];
     readonly build_pq_to_pq_tx: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: bigint, k: number, l: number, m: number) => [number, number, number];
     readonly build_turnstile_migration_pczt: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number, number];
@@ -1321,6 +1338,7 @@ export interface InitOutput {
     readonly witness_sync_update_ironwood: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly zip317_ironwood_to_pq_fee_zat: (a: number, b: number) => bigint;
     readonly zip317_pq_shielding_fee_zat: (a: number) => bigint;
+    readonly zip317_pq_to_ironwood_fee_zat: (a: number, b: number) => bigint;
     readonly zip317_pq_to_pq_fee_zat: (a: number, b: number) => bigint;
     readonly zip317_shielding_fee_zat: (a: number) => bigint;
     readonly zt_encode_frames: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

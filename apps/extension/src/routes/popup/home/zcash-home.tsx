@@ -341,7 +341,8 @@ export const ZcashContent = ({
       </span>
     </StatusSlot>
   ) : (
-    (nudge ?? chainMessage ?? (
+    (nudge ??
+    chainMessage ?? (
       <StatusSlot
         tone='warn'
         icon='i-ph-warning'
