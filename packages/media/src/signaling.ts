@@ -22,9 +22,71 @@ import {
   type TraceEvent,
 } from '@zafu/service';
 
-export type MediaSignal =
+/**
+ * Who sent a signal and in what order: `from` is the sending call session's
+ * random id (new on every revoke), `n` counts up from 1 within it. It rides
+ * inside the encrypted channel, so the relay can neither forge nor strip it.
+ */
+export interface SignalStamp {
+  from: string;
+  n: number;
+}
+
+export type MediaSignal = (
   | { t: '_sdp'; d: { sdp: RTCSessionDescriptionInit } }
-  | { t: '_ice'; d: { candidate: RTCIceCandidateInit } };
+  | { t: '_ice'; d: { candidate: RTCIceCandidateInit } }
+  | { t: '_bye'; d: Record<string, never> }
+) & { s?: SignalStamp };
+
+export type SignalVerdict = 'accept' | 'new-session' | 'reject';
+
+/**
+ * Replay check for inbound signals, kept apart from call.ts so it is testable
+ * without WebRTC. A channel that carries no counter of its own (one shared
+ * AES-GCM key, say) still lets a relay replay a sealed frame or reflect ours
+ * back at us; this refuses both. An unstamped signal is refused too, so a
+ * peer cannot opt out of the check. Within a session each `n` is accepted
+ * once, in any order: a transport that seals each frame on its own may
+ * deliver an ICE candidate ahead of the offer it follows.
+ */
+export function createSignalGuard(isOwn: (id: string) => boolean) {
+  // how far behind the newest counter a late signal may still arrive
+  const WINDOW = 256;
+  let peer: string | null = null;
+  let top = 0;
+  let seen = new Set<number>();
+  const retired = new Set<string>();
+  return {
+    check(s: SignalStamp | undefined): SignalVerdict {
+      if (!s || typeof s.from !== 'string' || !Number.isSafeInteger(s.n) || s.n < 1) {
+        return 'reject';
+      }
+      if (isOwn(s.from) || retired.has(s.from)) {
+        return 'reject';
+      }
+      if (s.from === peer) {
+        if (seen.has(s.n) || s.n <= top - WINDOW) {
+          return 'reject';
+        }
+        seen.add(s.n);
+        if (s.n > top) {
+          top = s.n;
+          seen = new Set([...seen].filter(n => n > top - WINDOW));
+        }
+        return 'accept';
+      }
+      if (peer) {
+        retired.add(peer);
+      }
+      peer = s.from;
+      top = s.n;
+      seen = new Set([s.n]);
+      return 'new-session';
+    },
+    /** the peer session currently accepted, if any. */
+    peer: () => peer,
+  };
+}
 
 export interface Signaling {
   /** Send a control message to the single remote peer. */

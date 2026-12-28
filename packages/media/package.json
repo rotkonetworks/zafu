@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@mediapipe/tasks-vision": "^0.10.22",
+    "@zafu/zid": "workspace:*",
     "tsup": "^8.5.0"
   }
 }

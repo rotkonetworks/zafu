@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { zidSignaling, type ByteChannel, type MediaSignal } from './signaling';
+import { createSignalGuard, zidSignaling, type ByteChannel, type MediaSignal } from './signaling';
 
 /**
  * Stand-in for a @zafu/zid channel: records outbound frames and lets the test
@@ -92,5 +92,56 @@ describe('zidSignaling - SDP/ICE over an encrypted byte channel', () => {
     inbound(sent[0]!);
 
     expect(got).toEqual([]);
+  });
+});
+
+describe('createSignalGuard - replay, reflection and session order', () => {
+  const mine = new Set(['me-1', 'me-2']);
+  const guard = () => createSignalGuard(id => mine.has(id));
+
+  it('accepts each signal of a session once and refuses a replay', () => {
+    const g = guard();
+    expect(g.check({ from: 'peer-a', n: 1 })).toBe('new-session');
+    expect(g.check({ from: 'peer-a', n: 2 })).toBe('accept');
+    expect(g.check({ from: 'peer-a', n: 2 })).toBe('reject');
+    expect(g.check({ from: 'peer-a', n: 1 })).toBe('reject');
+    expect(g.check({ from: 'peer-a', n: 5 })).toBe('accept');
+  });
+
+  it('takes a signal that arrives out of order, but only once', () => {
+    const g = guard();
+    g.check({ from: 'peer-a', n: 1 });
+    expect(g.check({ from: 'peer-a', n: 3 })).toBe('accept');
+    expect(g.check({ from: 'peer-a', n: 2 })).toBe('accept');
+    expect(g.check({ from: 'peer-a', n: 2 })).toBe('reject');
+  });
+
+  it('refuses a signal too far behind to tell from a replay', () => {
+    const g = guard();
+    g.check({ from: 'peer-a', n: 1 });
+    expect(g.check({ from: 'peer-a', n: 1000 })).toBe('accept');
+    expect(g.check({ from: 'peer-a', n: 10 })).toBe('reject');
+  });
+
+  it('refuses our own signals reflected back, from any of our sessions', () => {
+    const g = guard();
+    expect(g.check({ from: 'me-1', n: 1 })).toBe('reject');
+    expect(g.check({ from: 'me-2', n: 9 })).toBe('reject');
+  });
+
+  it('refuses an unstamped or malformed stamp, so a peer cannot opt out', () => {
+    const g = guard();
+    expect(g.check(undefined)).toBe('reject');
+    expect(g.check({ from: 'peer-a', n: 0 })).toBe('reject');
+    expect(g.check({ from: 'peer-a', n: 1.5 })).toBe('reject');
+  });
+
+  it('a new peer session retires the old one for good', () => {
+    const g = guard();
+    g.check({ from: 'peer-a', n: 1 });
+    expect(g.check({ from: 'peer-b', n: 1 })).toBe('new-session');
+    expect(g.peer()).toBe('peer-b');
+    // a replay of the old session must not swing the call back to it
+    expect(g.check({ from: 'peer-a', n: 7 })).toBe('reject');
   });
 });

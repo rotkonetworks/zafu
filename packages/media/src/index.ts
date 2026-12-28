@@ -22,15 +22,30 @@
  */
 
 export { createCall } from './call';
-export type { Call, CallOptions, MediaError, MediaErrorKind, MediaErrorStep } from './call';
+export type {
+  Call,
+  CallOptions,
+  MediaError,
+  MediaErrorKind,
+  MediaErrorStep,
+  TransportSecurity,
+} from './call';
 
 export { createVideoBlur } from './blur';
 export type { BlurMode, VideoBlur, VideoBlurOptions } from './blur';
 
-export { zidSignaling, callSignalService, serviceSignaling, signalingStrategy } from './signaling';
+export {
+  zidSignaling,
+  callSignalService,
+  serviceSignaling,
+  signalingStrategy,
+  createSignalGuard,
+} from './signaling';
 export type {
   ByteChannel,
   MediaSignal,
+  SignalStamp,
+  SignalVerdict,
   Signaling,
   SignalSubscriber,
   SignalingStrategyName,

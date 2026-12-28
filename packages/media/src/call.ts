@@ -22,7 +22,7 @@
  */
 
 import type { BlurMode, VideoBlur } from './blur-types';
-import type { MediaSignal, Signaling } from './signaling';
+import { createSignalGuard, type MediaSignal, type Signaling } from './signaling';
 import { writable, type Readable } from './store';
 
 export type MediaErrorStep = 'mic' | 'cam' | 'connect';
@@ -56,6 +56,12 @@ export interface CallOptions {
 export interface Call {
   localStream: Readable<MediaStream | null>;
   remoteStream: Readable<MediaStream | null>;
+  /**
+   * true while the peer is actually sending video. A peer that turned its
+   * camera off still has a video track in remoteStream, muted, and a <video>
+   * bound to it would hold the last frame.
+   */
+  remoteVideo: Readable<boolean>;
   micEnabled: Readable<boolean>;
   camEnabled: Readable<boolean>;
   connected: Readable<boolean>;
@@ -85,8 +91,23 @@ export interface Call {
   blurUnavailable: Readable<boolean>;
   toggleMic: () => Promise<void>;
   toggleCam: () => Promise<void>;
+  /**
+   * How the media transport is protected, from getStats(): null before a
+   * connection exists. `dtlsSrtp` is true once DTLS is connected and an SRTP
+   * cipher is in use - the fingerprint DTLS checked came over the signaling
+   * channel, so this is as authentic as that channel.
+   */
+  transportSecurity: () => Promise<TransportSecurity | null>;
   /** fully stop media and close the connection (also re-arms the gate). */
   cleanup: () => void;
+}
+
+export interface TransportSecurity {
+  dtlsState: string;
+  tlsVersion?: string;
+  dtlsCipher?: string;
+  srtpCipher?: string;
+  dtlsSrtp: boolean;
 }
 
 const DEFAULT_VIDEO: MediaTrackConstraints = { width: 320, height: 240, facingMode: 'user' };
@@ -103,6 +124,7 @@ export function createCall(options: CallOptions): Call {
   const [micEnabled, setMicEnabled] = writable(false);
   const [camEnabled, setCamEnabled] = writable(false);
   const [connected, setConnected] = writable(false);
+  const [remoteVideo, setRemoteVideo] = writable(false);
   const [acknowledged, setAcknowledged] = writable(false);
   const [incomingPending, setIncomingPending] = writable(false);
   const [blurMode, setBlurModeState] = writable<BlurMode>('off');
@@ -147,35 +169,110 @@ export function createCall(options: CallOptions): Call {
   const blur = options.blur?.() ?? null;
   // The UNPROCESSED camera track, kept so we can revert to it / restart / stop.
   let rawCamTrack: MediaStreamTrack | null = null;
+  let micTrack: MediaStreamTrack | null = null;
+  // what the peer receives: the raw camera, the blurred canvas, or nothing
+  // while the blur model loads (so the raw room never goes out by accident).
+  let sentVideo: MediaStreamTrack | null = null;
+  // one transceiver per kind, held so a muted or camera-off sender (track null)
+  // is still found and refilled with replaceTrack instead of adding a second one.
+  let txs: Partial<Record<'audio' | 'video', RTCRtpTransceiver>> = {};
+  let sendStream = new MediaStream();
+  // candidates that arrived before the remote description they belong to.
+  let pendingIce: RTCIceCandidateInit[] = [];
+  // signals are applied one at a time, in arrival order: perfect negotiation is
+  // order-sensitive and the peer connection's own queue does not cover our awaits.
+  let chain: Promise<void> = Promise.resolve();
+  // an offer (and its candidates) that came before consent. Held, not applied,
+  // so no IP leaks; replayed on acknowledge() so neither side is left waiting
+  // on an offer the other dropped.
+  let held: MediaSignal[] = [];
+  const MAX_HELD = 64;
+
+  const ownIds = new Set<string>();
+  let ownId = '';
+  let outN = 0;
+  const guard = createSignalGuard(id => ownIds.has(id));
+
+  function freshId(): void {
+    ownId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b =>
+      b.toString(16).padStart(2, '0'),
+    ).join('');
+    ownIds.add(ownId);
+    outN = 0;
+  }
+  freshId();
+
+  function send(msg: MediaSignal): void {
+    signaling.send({ ...msg, s: { from: ownId, n: ++outN } });
+  }
+
+  function streamOf(tracks: MediaStreamTrack[]): MediaStream {
+    // addTrack, not the constructor: some engines reject new MediaStream([track])
+    const s = new MediaStream();
+    tracks.forEach(t => s.addTrack(t));
+    return s;
+  }
+
+  function publishLocal(): void {
+    const tracks = [micTrack, sentVideo].filter((t): t is MediaStreamTrack => !!t);
+    setLocalStream(tracks.length ? streamOf(tracks) : null);
+  }
+
+  function attachSender(conn: RTCPeerConnection, kind: 'audio' | 'video', track: MediaStreamTrack) {
+    const sender = conn.addTrack(track, sendStream);
+    const tx = conn.getTransceivers().find(t => t.sender === sender);
+    if (tx) {
+      txs[kind] = tx;
+    }
+  }
 
   function ensurePeerConnection(): RTCPeerConnection {
     if (pc) {
       return pc;
     }
-    pc = new RTCPeerConnection({ iceServers });
+    // each connection is its own signaling session, so a peer holding the old
+    // one can tell a restart from a renegotiation
+    freshId();
+    const conn = new RTCPeerConnection({ iceServers });
+    pc = conn;
 
-    pc.onicecandidate = e => {
-      if (e.candidate) {
-        signaling.send({ t: '_ice', d: { candidate: e.candidate.toJSON() } });
+    conn.onicecandidate = e => {
+      if (pc === conn && e.candidate) {
+        send({ t: '_ice', d: { candidate: e.candidate.toJSON() } });
       }
     };
 
-    pc.ontrack = () => {
+    const refreshRemoteVideo = () => {
+      if (pc === conn) {
+        setRemoteVideo(
+          conn
+            .getReceivers()
+            .some(r => r.track.kind === 'video' && !r.track.muted && r.track.readyState === 'live'),
+        );
+      }
+    };
+
+    conn.ontrack = e => {
+      if (pc !== conn) {
+        return;
+      }
+      e.track.onmute = refreshRemoteVideo;
+      e.track.onunmute = refreshRemoteVideo;
+      e.track.onended = refreshRemoteVideo;
+      refreshRemoteVideo();
       // Rebuild the remote stream from ALL current receiver tracks with a fresh
       // MediaStream reference, so a later renegotiation (video added after an
       // audio-only call) actually re-binds the consumer's <video> element.
-      const stream = new MediaStream();
-      for (const r of pc!.getReceivers()) {
-        if (r.track) {
-          stream.addTrack(r.track);
-        }
-      }
+      const stream = streamOf(conn.getReceivers().map(r => r.track));
       remoteStreamsMap.set(PEER, stream);
       setRemoteStream(stream);
     };
 
-    pc.onconnectionstatechange = () => {
-      const st = pc?.connectionState;
+    conn.onconnectionstatechange = () => {
+      if (pc !== conn) {
+        return;
+      }
+      const st = conn.connectionState;
       setConnected(st === 'connected');
       if (st === 'connected') {
         if (lastError()?.step === 'connect') {
@@ -191,11 +288,13 @@ export function createCall(options: CallOptions): Call {
     };
 
     // perfect negotiation
-    pc.onnegotiationneeded = async () => {
+    conn.onnegotiationneeded = async () => {
       try {
         makingOffer = true;
-        await pc!.setLocalDescription();
-        signaling.send({ t: '_sdp', d: { sdp: pc!.localDescription!.toJSON() } });
+        await conn.setLocalDescription();
+        if (pc === conn) {
+          send({ t: '_sdp', d: { sdp: conn.localDescription!.toJSON() } });
+        }
       } catch {
         setLastError({
           step: 'connect',
@@ -207,114 +306,130 @@ export function createCall(options: CallOptions): Call {
       }
     };
 
-    return pc;
+    if (micTrack) {
+      attachSender(conn, 'audio', micTrack);
+    }
+    if (sentVideo) {
+      attachSender(conn, 'video', sentVideo);
+    } else if (rawCamTrack) {
+      // camera on, blur still loading: reserve the video line now so the
+      // processed track slots in later with replaceTrack
+      txs.video = conn.addTransceiver('video', { direction: 'sendrecv', streams: [sendStream] });
+    }
+    return conn;
   }
 
-  // Acquire audio and/or video, MERGING into any existing localStream. Each kind
-  // is requested separately so a failure is attributable to the exact device.
-  async function getLocalMedia(audio: boolean, video: boolean): Promise<MediaStream> {
-    let stream = localStream();
-    let changed = false;
-
-    if (audio && !stream?.getAudioTracks().length) {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!stream) {
-        stream = new MediaStream();
-      }
-      s.getAudioTracks().forEach(t => stream!.addTrack(t));
-      changed = true;
-    }
-    if (video && !stream?.getVideoTracks().length) {
-      const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
-      if (!stream) {
-        stream = new MediaStream();
-      }
-      s.getVideoTracks().forEach(t => stream!.addTrack(t));
-      changed = true;
-    }
-    if (!stream) {
-      stream = new MediaStream();
-    }
-    if (changed) {
-      setLocalStream(new MediaStream(stream.getTracks()));
-    }
-    return localStream()!;
+  /** forget the peer connection (the peer left or restarted); local tracks stay. */
+  function dropPeer(): void {
+    pc?.close();
+    pc = null;
+    txs = {};
+    sendStream = new MediaStream();
+    pendingIce = [];
+    makingOffer = false;
+    ignoreOffer = false;
+    remoteStreamsMap.clear();
+    setRemoteStream(null);
+    setRemoteVideo(false);
+    setConnected(false);
   }
 
-  function addTracksToPC(stream: MediaStream) {
-    const conn = ensurePeerConnection();
-    const existingSenders = conn.getSenders();
-    for (const track of stream.getTracks()) {
-      if (!existingSenders.some(s => s.track?.id === track.id)) {
-        conn.addTrack(track, stream);
+  // Put `track` (or nothing) on the wire for `kind`. With a sender already in
+  // place this is replaceTrack: no offer, no answer, no glare.
+  async function setSending(kind: 'audio' | 'video', track: MediaStreamTrack | null) {
+    if (kind === 'video') {
+      sentVideo = track;
+    }
+    publishLocal();
+    if (!pc) {
+      if (track) {
+        ensurePeerConnection();
       }
+      return;
+    }
+    const tx = txs[kind];
+    if (tx) {
+      if (tx.sender.track !== track) {
+        await tx.sender.replaceTrack(track);
+      }
+      // camera off also stops offering video, so the peer's track goes muted and
+      // its picture can go away instead of freezing. That one renegotiates; a
+      // blur toggle (track to track) never does.
+      const direction = track || kind === 'audio' ? 'sendrecv' : 'recvonly';
+      if (tx.direction !== direction && tx.direction !== 'stopped') {
+        tx.direction = direction;
+      }
+    } else if (track) {
+      attachSender(pc, kind, track);
     }
   }
 
-  function videoSender(): RTCRtpSender | null {
-    return pc?.getSenders().find(s => s.track?.kind === 'video') ?? null;
-  }
-
-  // Swap the video track the peer receives WITHOUT renegotiation, and mirror it
-  // into localStream so the local preview matches what we send.
-  async function swapVideoTrack(next: MediaStreamTrack) {
-    const sender = videoSender();
-    if (sender && sender.track?.id !== next.id) {
-      try {
-        await sender.replaceTrack(next);
-      } catch (e) {
-        console.warn('[zafu-media] replaceTrack failed:', e);
-      }
+  async function applyVideo(): Promise<void> {
+    const raw = rawCamTrack;
+    const mode = blurMode();
+    if (!raw) {
+      return;
     }
-    const stream = localStream();
-    if (stream) {
-      const cur = stream.getVideoTracks()[0];
-      if (cur && cur.id !== next.id) {
-        stream.removeTrack(cur);
-        stream.addTrack(next);
-        setLocalStream(new MediaStream(stream.getTracks()));
+    if (!blur || mode === 'off') {
+      await blur?.setMode('off');
+      await setSending('video', raw);
+      return;
+    }
+    try {
+      await blur.setMode(mode, raw);
+      // superseded while the model loaded (camera off, mode changed): leave it
+      if (rawCamTrack !== raw || blurMode() !== mode) {
+        return;
       }
+      const out = blur.outputTrack();
+      if (!out) {
+        throw new Error('no processed track');
+      }
+      await setSending('video', out);
+    } catch {
+      if (rawCamTrack !== raw || blurMode() !== mode) {
+        return;
+      }
+      setBlurUnavailable(true);
+      await setSending('video', raw);
     }
   }
 
   async function applyBlurMode(mode: BlurMode) {
     setBlurModeState(mode);
     setBlurUnavailable(false);
-    if (!blur) {
-      return; // no blur pipeline injected - controls are inert
-    }
-    if (!camEnabled() || !rawCamTrack) {
+    if (!blur || !camEnabled() || !rawCamTrack) {
       return; // remembered; applied when the cam turns on
     }
-    if (mode === 'off') {
-      await blur.setMode('off');
-      await swapVideoTrack(rawCamTrack);
-      return;
-    }
-    try {
-      await blur.setMode(mode, rawCamTrack);
-      const out = blur.outputTrack();
-      if (out) {
-        await swapVideoTrack(out);
-      } else {
-        throw new Error('no processed track');
-      }
-    } catch {
-      setBlurUnavailable(true);
-      await swapVideoTrack(rawCamTrack);
-    }
+    await applyVideo();
   }
 
+  let micBusy = false;
+  let camBusy = false;
+
   async function enableMic() {
-    const stream = await getLocalMedia(true, camEnabled());
-    addTracksToPC(stream);
-    stream.getAudioTracks().forEach(t => {
-      t.enabled = true;
-    });
-    setMicEnabled(true);
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const track = s.getAudioTracks()[0] ?? null;
+    if (!acknowledged() || micTrack) {
+      track?.stop(); // consent withdrawn (or a second enable won) during the prompt
+      return;
+    }
+    micTrack = track;
+    setMicEnabled(!!track);
+    await setSending('audio', track);
     if (lastError()?.step === 'mic') {
       setLastError(null);
     }
+  }
+
+  async function disableMic() {
+    const t = micTrack;
+    micTrack = null;
+    setMicEnabled(false);
+    await setSending('audio', null);
+    // stopped, not just disabled: a disabled track keeps the mic (and its
+    // indicator) live after the user muted or hung up
+    t?.stop();
   }
 
   async function toggleMic() {
@@ -322,40 +437,55 @@ export function createCall(options: CallOptions): Call {
       console.warn('[zafu-media] mic toggle blocked: not acknowledged');
       return;
     }
-    if (micEnabled()) {
-      localStream()
-        ?.getAudioTracks()
-        .forEach(t => {
-          t.enabled = false;
-        });
-      setMicEnabled(false);
-      if (lastError()?.step === 'mic') {
-        setLastError(null);
-      }
-    } else {
-      try {
+    if (micBusy) {
+      return;
+    }
+    micBusy = true;
+    try {
+      if (micEnabled()) {
+        await disableMic();
+        if (lastError()?.step === 'mic') {
+          setLastError(null);
+        }
+      } else {
         await enableMic();
-      } catch (e) {
-        setMicEnabled(false);
-        setLastError(classifyError('mic', e));
       }
+    } catch (e) {
+      setMicEnabled(!!micTrack);
+      setLastError(classifyError('mic', e));
+    } finally {
+      micBusy = false;
     }
   }
 
   async function enableCam() {
-    const stream = await getLocalMedia(micEnabled(), true);
-    rawCamTrack = stream.getVideoTracks()[0] ?? null;
-    if (rawCamTrack) {
-      rawCamTrack.enabled = true;
+    const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+    const track = s.getVideoTracks()[0] ?? null;
+    if (!acknowledged() || rawCamTrack || !track) {
+      track?.stop();
+      return;
     }
-    addTracksToPC(stream);
+    rawCamTrack = track;
     setCamEnabled(true);
     if (lastError()?.step === 'cam') {
       setLastError(null);
     }
-    if (blurMode() !== 'off') {
-      await applyBlurMode(blurMode());
+    if (blur && blurMode() !== 'off') {
+      // a pc that does not exist yet reserves the video line for the processed track
+      await applyVideo();
+    } else {
+      await setSending('video', track);
     }
+  }
+
+  async function disableCam() {
+    const t = rawCamTrack;
+    rawCamTrack = null;
+    setCamEnabled(false);
+    await blur?.setMode('off').catch(() => {});
+    await setSending('video', null);
+    // stopping the track is what turns the camera light off
+    t?.stop();
   }
 
   async function toggleCam() {
@@ -363,83 +493,144 @@ export function createCall(options: CallOptions): Call {
       console.warn('[zafu-media] cam toggle blocked: not acknowledged');
       return;
     }
-    if (camEnabled()) {
-      localStream()
-        ?.getVideoTracks()
-        .forEach(t => {
-          t.enabled = false;
-        });
-      blur?.setMode('off').catch(() => {});
-      setCamEnabled(false);
-      if (lastError()?.step === 'cam') {
-        setLastError(null);
-      }
-    } else {
-      try {
+    if (camBusy) {
+      return;
+    }
+    camBusy = true;
+    try {
+      if (camEnabled()) {
+        await disableCam();
+        if (lastError()?.step === 'cam') {
+          setLastError(null);
+        }
+      } else {
         await enableCam();
-      } catch (e) {
-        setCamEnabled(false);
-        setLastError(classifyError('cam', e));
+      }
+    } catch (e) {
+      setCamEnabled(!!rawCamTrack);
+      setLastError(classifyError('cam', e));
+    } finally {
+      camBusy = false;
+    }
+  }
+
+  async function addIce(conn: RTCPeerConnection, candidate: RTCIceCandidateInit) {
+    try {
+      await conn.addIceCandidate(candidate);
+    } catch (e) {
+      if (!ignoreOffer) {
+        console.warn('[zafu-media] ICE error:', e);
       }
     }
   }
 
-  // Incoming signaling. Ignored until opt-in: a remote offer would otherwise
-  // create a PC and start ICE gathering, leaking our IP before we consented.
-  async function handleSignal(msg: MediaSignal) {
-    if (!acknowledged()) {
-      if (msg.t === '_sdp' && msg.d.sdp?.type === 'offer') {
-        setIncomingPending(true);
-      }
+  async function applySignal(msg: MediaSignal) {
+    const verdict = guard.check(msg.s);
+    if (verdict === 'reject') {
+      return; // replayed, reflected, from a retired session, or unstamped
+    }
+    if (msg.t === '_bye') {
+      dropPeer();
       return;
     }
+    if (
+      verdict === 'new-session' &&
+      pc?.remoteDescription &&
+      msg.t === '_sdp' &&
+      msg.d.sdp.type === 'offer'
+    ) {
+      // the peer reloaded or hung up and called again: its old DTLS session is
+      // gone, so start a fresh connection rather than renegotiate a dead one
+      dropPeer();
+    }
     if (msg.t === '_sdp') {
+      const desc = msg.d.sdp;
+      if (desc.type !== 'offer' && !pc) {
+        return; // an answer to a connection we have since dropped
+      }
       const conn = ensurePeerConnection();
-      const desc = new RTCSessionDescription(msg.d.sdp);
       const offerCollision =
         desc.type === 'offer' && (makingOffer || conn.signalingState !== 'stable');
       ignoreOffer = !polite && offerCollision;
       if (ignoreOffer) {
         return;
       }
+      if (desc.type === 'answer' && conn.signalingState !== 'have-local-offer') {
+        return; // a late or duplicate answer; applying it would throw
+      }
       if (offerCollision) {
         await conn.setLocalDescription({ type: 'rollback' });
       }
       await conn.setRemoteDescription(desc);
+      const queued = pendingIce;
+      pendingIce = [];
+      for (const c of queued) {
+        await addIce(conn, c);
+      }
       if (desc.type === 'offer') {
         await conn.setLocalDescription();
-        signaling.send({ t: '_sdp', d: { sdp: conn.localDescription!.toJSON() } });
-      }
-    }
-    if (msg.t === '_ice') {
-      const conn = ensurePeerConnection();
-      try {
-        await conn.addIceCandidate(new RTCIceCandidate(msg.d.candidate));
-      } catch (e) {
-        if (!ignoreOffer) {
-          console.warn('[zafu-media] ICE error:', e);
+        if (pc === conn) {
+          send({ t: '_sdp', d: { sdp: conn.localDescription!.toJSON() } });
         }
       }
+    } else if (!pc?.remoteDescription) {
+      // ahead of its offer (or of the answer to ours): kept until that lands
+      if (pendingIce.length < MAX_HELD) {
+        pendingIce.push(msg.d.candidate);
+      }
+    } else {
+      await addIce(pc, msg.d.candidate);
+    }
+  }
+
+  function enqueue(msg: MediaSignal) {
+    chain = chain
+      .then(() => applySignal(msg))
+      .catch(() => {
+        if (!acknowledged()) {
+          return; // torn down mid-negotiation; nothing to report
+        }
+        setLastError({
+          step: 'connect',
+          kind: 'negotiation',
+          message: 'Could not negotiate the media connection. Retry.',
+        });
+      });
+  }
+
+  // Incoming signaling. Held until opt-in: a remote offer would otherwise
+  // create a PC and start ICE gathering, leaking our IP before we consented.
+  function handleSignal(msg: MediaSignal) {
+    if (acknowledged()) {
+      enqueue(msg);
+      return;
+    }
+    if (msg.t === '_sdp' && msg.d.sdp?.type === 'offer') {
+      held = [msg];
+      setIncomingPending(true);
+    } else if (msg.t === '_bye') {
+      held = [];
+      setIncomingPending(false);
+    } else if (held.length && held.length < MAX_HELD) {
+      held.push(msg);
     }
   }
 
   function teardown() {
+    if (pc) {
+      send({ t: '_bye', d: {} });
+    }
     blur?.stop();
     rawCamTrack?.stop();
     rawCamTrack = null;
-    localStream()
-      ?.getTracks()
-      .forEach(t => t.stop());
+    micTrack?.stop();
+    micTrack = null;
+    sentVideo = null;
     setLocalStream(null);
-    remoteStreamsMap.clear();
-    setRemoteStream(null);
-    pc?.close();
-    pc = null;
-    makingOffer = false;
-    ignoreOffer = false;
+    dropPeer();
+    held = [];
     setMicEnabled(false);
     setCamEnabled(false);
-    setConnected(false);
     setBlurUnavailable(false);
     setLastError(null);
   }
@@ -455,40 +646,47 @@ export function createCall(options: CallOptions): Call {
         await enableMic();
       } else if (err.step === 'cam') {
         await enableCam();
-      } else {
-        if (pc && pc.connectionState !== 'closed') {
-          try {
-            pc.restartIce();
-          } catch {
-            /* fall through to rebuild */
-          }
-        }
-        if (!pc || pc.connectionState === 'closed' || pc.connectionState === 'failed') {
-          const wasCam = camEnabled();
-          pc?.close();
-          pc = null;
-          const stream = localStream();
-          if (stream) {
-            ensurePeerConnection();
-            addTracksToPC(stream);
-            if (blurMode() !== 'off' && wasCam) {
-              await applyBlurMode(blurMode());
-            }
-          }
-        }
+      } else if (micTrack || rawCamTrack) {
+        // a fresh connection under a fresh session id; the peer sees the new
+        // id on our offer and drops its dead connection too
+        dropPeer();
+        ensurePeerConnection();
       }
     } catch (e) {
       setLastError(classifyError(err.step, e));
     }
   }
 
-  const unsubscribe = signaling.onSignal(msg => {
-    void handleSignal(msg);
-  });
+  async function transportSecurity(): Promise<TransportSecurity | null> {
+    if (!pc) {
+      return null;
+    }
+    const stats = await pc.getStats();
+    let found: TransportSecurity | null = null;
+    stats.forEach((r: Record<string, unknown>) => {
+      if (r['type'] !== 'transport' || found) {
+        return;
+      }
+      const str = (k: string) => (typeof r[k] === 'string' ? r[k] : undefined);
+      const dtlsState = str('dtlsState') ?? 'new';
+      const srtpCipher = str('srtpCipher');
+      found = {
+        dtlsState,
+        tlsVersion: str('tlsVersion'),
+        dtlsCipher: str('dtlsCipher'),
+        srtpCipher,
+        dtlsSrtp: dtlsState === 'connected' && !!srtpCipher,
+      };
+    });
+    return found;
+  }
+
+  const unsubscribe = signaling.onSignal(handleSignal);
 
   return {
     localStream,
     remoteStream,
+    remoteVideo,
     micEnabled,
     camEnabled,
     connected,
@@ -499,6 +697,9 @@ export function createCall(options: CallOptions): Call {
     acknowledge: () => {
       setAcknowledged(true);
       setIncomingPending(false);
+      const replay = held;
+      held = [];
+      replay.forEach(enqueue);
     },
     revoke: () => {
       teardown();
@@ -513,6 +714,7 @@ export function createCall(options: CallOptions): Call {
     blurUnavailable,
     toggleMic,
     toggleCam,
+    transportSecurity,
     cleanup: () => {
       unsubscribe();
       teardown();
