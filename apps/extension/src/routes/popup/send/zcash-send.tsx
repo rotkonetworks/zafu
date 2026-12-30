@@ -35,7 +35,8 @@ import { BuildStopped, isBuildStopped } from '../../../workers/build-abort';
 import { SendRun } from './send-run';
 import { isHeartbeat, phaseOf, useSendWatch, watchNote } from './send-watch';
 import { usePoolNotes } from '../../../hooks/zcash-pool-balances';
-import { useZcashSyncStatus } from '../../../hooks/zcash-sync';
+import { useZcashSyncStatus, useZcashWorkerSync } from '../../../hooks/zcash-sync';
+import { isNotCaughtUp, syncProgress } from '../../../workers/caught-up';
 import { nu63ActivationHeight } from '../../../config/feature-flags';
 import { maxSendable, quoteSend } from './spendable';
 import { Button } from '@repo/ui/components/ui/button';
@@ -377,6 +378,8 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
     // once, on open
   }, []);
   const [formError, setFormError] = useState<string | null>(null);
+  // the send was refused because the scan was behind the tip: the error view follows the scan
+  const [notCaughtUp, setNotCaughtUp] = useState(false);
   // zigner sign request: the animated UR frames the sign step shows; the scan
   // step reads the signed reply with AnimatedQrScanner.
   const [pcztSignFrames, setPcztSignFrames] = useState<string[] | null>(null);
@@ -472,6 +475,7 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
   // then die after a full witness build and a two-minute prove. See
   // ./spendable.ts for the arithmetic and the rest of the reasoning.
   const { chainTip: sendChainTip } = useZcashSyncStatus();
+  const { workerSyncHeight, workerChainHeight } = useZcashWorkerSync();
   const sendChainHeight = sendChainTip?.height ?? 0;
   // Unknown height (0) is treated as post-activation: the send worker resolves
   // the pool from the LIVE tip it fetches, and on mainnet today that is
@@ -1309,6 +1313,7 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
       err instanceof Error ? err.message : "zafu couldn't build this send · nothing was sent";
     void markPendingFailed(reason);
     setFormError(reason);
+    setNotCaughtUp(isNotCaughtUp(err));
     setStep('error');
   };
 
@@ -2140,6 +2145,11 @@ export function ZcashSend({ onClose, accountIndex, mainnet, prefill }: ZcashSend
           <Stopped
             sending={sending}
             error={formError || signingError}
+            sync={
+              notCaughtUp
+                ? syncProgress(workerSyncHeight, workerChainHeight || sendChainHeight)
+                : undefined
+            }
             onCancel={handleClose}
             onRetry={handleBack}
           />

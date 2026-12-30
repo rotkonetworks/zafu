@@ -40,6 +40,8 @@ import { isBuildStopped } from '../../../workers/build-abort';
 import type { SendingNote } from '../send/send-ui';
 import { Clipped } from '@repo/ui/components/ui/clipped';
 import { selectZcashEndpoint } from '../../../state/networks';
+import { useZcashWorkerSync } from '../../../hooks/zcash-sync';
+import { isNotCaughtUp, syncProgress } from '../../../workers/caught-up';
 
 interface Output {
   address: string;
@@ -51,7 +53,7 @@ type Status =
   | { at: 'review' }
   | { at: 'signing'; since: number; steps: SendProgress[]; completed: number }
   | { at: 'done'; txids: string[] }
-  | { at: 'error'; message: string };
+  | { at: 'error'; message: string; notCaughtUp?: boolean };
 
 const fmtZec = (zat: number) => (zat / 1e8).toFixed(4);
 
@@ -76,6 +78,7 @@ export function ZcashSendApproval() {
   // the build in the worker, stoppable until its first broadcast
   const buildKeyRef = useRef<string | null>(null);
   const [note, setNote] = useState<Exclude<SendingNote, 'slow'>>('leave');
+  const { workerSyncHeight, workerChainHeight } = useZcashWorkerSync();
 
   // closing this window cancels a build that has not broadcast: it is killed,
   // never left running for an app that is no longer waiting on it
@@ -242,7 +245,11 @@ export function ZcashSendApproval() {
         setStatus({ at: 'review' });
         return;
       }
-      setStatus({ at: 'error', message: e instanceof Error ? e.message : String(e) });
+      setStatus({
+        at: 'error',
+        message: e instanceof Error ? e.message : String(e),
+        notCaughtUp: isNotCaughtUp(e),
+      });
     }
   };
 
@@ -314,6 +321,7 @@ export function ZcashSendApproval() {
       <Stopped
         sending={sending}
         error={status.message}
+        sync={status.notCaughtUp ? syncProgress(workerSyncHeight, workerChainHeight) : undefined}
         onCancel={deny}
         onRetry={() => setStatus({ at: 'review' })}
       />

@@ -14,6 +14,7 @@ import { StatusSlot } from '@repo/ui/components/ui/status-slot';
 import { Mark as StampMark } from '@repo/ui/components/ui/mark';
 import { ScreenHeader } from '../../../components/screen-header';
 import { Sensitive } from '../../../components/sensitive';
+import { syncProgress } from '../../../workers/caught-up';
 import { sendStage, stageMeta, type SendProgress, type Stages } from './send-stage';
 
 /** board address form: head and tail that identify it, u1v9ga…qrdva, whole on demand */
@@ -231,38 +232,64 @@ export const Done = ({
   </>
 );
 
+/** where the scan stands, for a send refused while zafu was still catching up */
+export type SyncWait = ReturnType<typeof syncProgress>;
+
 /** board SendError: what stopped, owned calmly, and the way back */
 export const Stopped = ({
   title = 'send stopped',
   sending,
   error,
+  sync,
   onCancel,
   onRetry,
 }: {
   title?: string;
   sending: ReactNode;
   error?: string | null;
+  /** set when the send stopped because the scan was behind the tip: shows live progress and holds retry until caught up */
+  sync?: SyncWait;
   onCancel: () => void;
   onRetry: () => void;
-}) => (
-  <>
-    <ScreenHeader title={title} onBack={onRetry} />
-    <Strip>{sending}</Strip>
-    <Main className='pt-5'>
-      <StatusSlot tone='warn' icon='i-ph-warning'>
-        {error || 'something went wrong in zafu'}
-      </StatusSlot>
-    </Main>
-    <Footer>
-      <Button variant='secondary' onClick={onCancel} className='w-[110px]'>
-        cancel
-      </Button>
-      <Button onClick={onRetry} className='grow'>
-        try again
-      </Button>
-    </Footer>
-  </>
-);
+}) => {
+  const waiting = !!sync && !sync.caughtUp;
+  return (
+    <>
+      <ScreenHeader title={title} onBack={onRetry} />
+      <Strip>{sending}</Strip>
+      <Main className='pt-5'>
+        {sync ? (
+          <StatusSlot
+            tone='gold'
+            icon={sync.caughtUp ? 'i-ph-check' : 'i-ph-arrows-clockwise'}
+            progress={sync.caughtUp ? undefined : sync.percent}
+          >
+            {sync.caughtUp
+              ? 'zafu has caught up · you can try again'
+              : 'zafu is still catching up with the chain · nothing was sent'}
+            {!sync.caughtUp && sync.tip > 0 && (
+              <span className='tabular text-fg-muted'>
+                {sync.current.toLocaleString()} of {sync.tip.toLocaleString()} · {sync.percent}%
+              </span>
+            )}
+          </StatusSlot>
+        ) : (
+          <StatusSlot tone='warn' icon='i-ph-warning'>
+            {error || 'something went wrong in zafu'}
+          </StatusSlot>
+        )}
+      </Main>
+      <Footer>
+        <Button variant='secondary' onClick={onCancel} className='w-[110px]'>
+          cancel
+        </Button>
+        <Button onClick={onRetry} disabled={waiting} className='grow'>
+          {waiting ? 'catching up' : 'try again'}
+        </Button>
+      </Footer>
+    </>
+  );
+};
 
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now);
